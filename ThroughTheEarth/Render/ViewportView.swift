@@ -37,6 +37,8 @@ final class ViewportView: UIView {
         var focal: Float
         var mapFill: CGFloat
         var mapLines: CGFloat
+        var guess: GuessState?
+        var aimBelowHorizon: Bool
     }
     private var optics = (imageSize: CameraController.fallbackImage, fovDegrees: CameraController.fallbackFOV)
 
@@ -131,17 +133,23 @@ final class ViewportView: UIView {
             let n = v + (target - v) * k
             return abs(target - n) < 0.004 ? target : n
         }
-        mapFill = ease(mapFill, to: model.mapMode == .full ? 1 : 0)
-        mapLines = ease(mapLines, to: model.mapMode == .none ? 0 : 1)
+        let mapMode = model.shownMapMode
+        mapFill = ease(mapFill, to: mapMode == .full ? 1 : 0)
+        mapLines = ease(mapLines, to: mapMode == .none ? 0 : 1)
 
-        let state = DrawnState(mapMode: model.mapMode, geometryVersion: model.geometryVersion, cutoffCount: model.cutoffCount,
+        // The guessing game scores the direction through the centre of the screen as drawn.
+        let rotation = simd_float3x3(shown ?? target)
+        model.noteAim(rotation.transpose * SIMD3<Float>(0, 0, -1), at: now)
+
+        let state = DrawnState(mapMode: mapMode, geometryVersion: model.geometryVersion, cutoffCount: model.cutoffCount,
                                selected: model.selected, focused: model.focused, size: bounds.size, focal: focal,
-                               mapFill: mapFill, mapLines: mapLines)
+                               mapFill: mapFill, mapLines: mapLines, guess: model.guess,
+                               aimBelowHorizon: model.aimBelowHorizon)
         guard following || state != lastDrawn || overlay.isAnimating else { return }
         lastDrawn = state
         PerfMonitor.shared.redraws += 1
 
-        let cam = ViewCamera(enuToDevice: simd_float3x3(shown ?? target), size: bounds.size, focal: focal)
+        let cam = ViewCamera(enuToDevice: rotation, size: bounds.size, focal: focal)
         globe.camera = cam
         globe.fill = mapFill
         globe.lines = mapLines
@@ -164,6 +172,11 @@ final class ViewportView: UIView {
                 model.searchOpen = false
                 model.settingsOpen = false
             }
+            return
+        }
+        if model.guess != nil {
+            // The menu closes on a tap outside it; during a round there is nothing on screen to pick.
+            if model.guess == .choosing { withAnimation(.ui) { model.toggleGuessMenu() } }
             return
         }
         model.select(overlay.hit(p))

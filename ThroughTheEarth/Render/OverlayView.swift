@@ -2,7 +2,7 @@ import UIKit
 import simd
 
 /// Everything shown on top of the map: horizon, compass letters, zenith, city labels,
-/// country/ocean/pole names, and the focus arrow.
+/// country/ocean/pole names, the focus arrow, and the guessing game's crosshair and aim mark.
 ///
 /// Nothing here is repainted per frame. Each label is drawn once into its own layer; every frame the
 /// layers are only moved and faded, which the GPU does. Text is rasterised when a label first appears.
@@ -56,6 +56,10 @@ final class OverlayView: UIView {
     private let arrow = CALayer()
     private let focusText = CALayer()
     private var focusTextIndex: Int?
+    private let crosshair = CALayer()
+    private let aimMark = CALayer()
+    /// Where the centre of the aim mark's ring sits inside its sprite.
+    private var aimAnchor = CGPoint.zero
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -65,7 +69,7 @@ final class OverlayView: UIView {
         horizon.backgroundColor = UIColor(white: 1, alpha: 0.44).cgColor
         horizon.bounds = CGRect(x: 0, y: 0, width: 6000, height: 1.5)
         horizon.allowsEdgeAntialiasing = true
-        for l in [horizon, zenith, mapRoot, cityRoot, arrow, focusText] { layer.addSublayer(l) }
+        for l in [horizon, zenith, mapRoot, cityRoot, arrow, focusText, aimMark, crosshair] { layer.addSublayer(l) }
         buildFurniture()
     }
 
@@ -78,6 +82,7 @@ final class OverlayView: UIView {
 
     static let northRed = UIColor(hex: 0xff6b6b)
     static let focusCyan = UIColor(hex: 0x00e5ff)
+    static let aimYellow = UIColor(hex: 0xffd43b)
 
     static func dotColor(_ population: Int32) -> UIColor {
         switch population {
@@ -271,6 +276,51 @@ final class OverlayView: UIView {
         arrow.bounds = CGRect(origin: .zero, size: box)
         arrow.isHidden = true
         focusText.isHidden = true
+
+        // The crosshair: a ring with four ticks and a centre dot, dark underneath so it reads on anything.
+        let cross = CGSize(width: 56, height: 56)
+        crosshair.contents = render(cross) { ctx in
+            ctx.translateBy(x: 28, y: 28)
+            ctx.setLineCap(.round)
+            for (color, width) in [(UIColor.black.withAlphaComponent(0.55), CGFloat(4.5)), (UIColor.white, CGFloat(2))] {
+                ctx.setStrokeColor(color.cgColor)
+                ctx.setLineWidth(width)
+                ctx.strokeEllipse(in: CGRect(x: -14, y: -14, width: 28, height: 28))
+                for k in 0..<4 {
+                    let a = CGFloat(k) * .pi / 2
+                    ctx.move(to: CGPoint(x: cos(a) * 14, y: sin(a) * 14))
+                    ctx.addLine(to: CGPoint(x: cos(a) * 23, y: sin(a) * 23))
+                }
+                ctx.strokePath()
+                ctx.setFillColor(color.cgColor)
+                let r = width / 2 + 1
+                ctx.fillEllipse(in: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r))
+            }
+        }
+        crosshair.contentsScale = scale
+        crosshair.bounds = CGRect(origin: .zero, size: cross)
+        crosshair.isHidden = true
+
+        // The aim mark: where a locked-in guess came out of the Earth.
+        let label = NSAttributedString(string: "Your aim", attributes: [
+            .font: UIFont.systemFont(ofSize: 13, weight: .bold), .foregroundColor: OverlayView.aimYellow])
+        let ls = label.size()
+        let mark = CGSize(width: ceil(max(ls.width, 28)) + 6, height: 30 + ceil(ls.height) + 4)
+        aimAnchor = CGPoint(x: mark.width / 2, y: 14)
+        setImage(aimMark, render(mark) { ctx in
+            let c = aimAnchor
+            for (color, width) in [(UIColor.black.withAlphaComponent(0.55), CGFloat(5)), (OverlayView.aimYellow, CGFloat(2.5))] {
+                ctx.setStrokeColor(color.cgColor)
+                ctx.setLineWidth(width)
+                ctx.strokeEllipse(in: CGRect(x: c.x - 10, y: c.y - 10, width: 20, height: 20))
+                ctx.setFillColor(color.cgColor)
+                let r = width / 2 + 1
+                ctx.fillEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+            }
+            OverlayView.drawOutlined(label, at: CGPoint(x: (mark.width - ls.width) / 2, y: 28))
+        }, mark)
+        aimMark.zPosition = 20
+        aimMark.isHidden = true
     }
 
     // MARK: Per frame
@@ -285,6 +335,7 @@ final class OverlayView: UIView {
         defer { CATransaction.commit() }
 
         updateHorizon(cam)
+        updateGuess(cam, model: model)
 
         guard model.directions.count == model.data.count, !model.directions.isEmpty else { return }
         if version != model.geometryVersion { reset(model: model) }
@@ -295,7 +346,8 @@ final class OverlayView: UIView {
         let step = Float(elapsed > 0.1 ? 1.0 / 60 : max(elapsed, 0)) / OverlayView.fadeTime
         lastTime = now
 
-        if model.focused != nil {
+        let focus = model.shownFocus
+        if focus != nil || model.hidesCities {
             layout.clear()
         } else {
             model.directions.withUnsafeBufferPointer { dirs in
@@ -321,13 +373,13 @@ final class OverlayView: UIView {
         // Cities that lost their place fade out where they are.
         for (i, a) in cityFade where !live.contains(i) {
             let na = a - step
-            guard na > 0, i < model.directions.count, i != model.focused,
+            guard na > 0, i < model.directions.count, i != focus,
                   let p = cam.project(enu: model.directions[i]) else { cityFade[i] = nil; continue }
             cityFade[i] = na
             show(city: i, at: p, style: .normal, opacity: LabelStyle.opacity(far: model.far[i]) * CGFloat(na), model: model)
         }
 
-        let focusOnScreen = updateFocus(cam, model: model)
+        let focusOnScreen = updateFocus(cam, model: model, focus: focus)
         for i in Array(cityLayers.keys) where cityFade[i] == nil && i != focusOnScreen { removeCity(i) }
 
         if mapLabelAmount > 0.01 {
@@ -461,12 +513,34 @@ final class OverlayView: UIView {
         mapShown = shown
     }
 
+    // MARK: Guessing game
+
+    /// While aiming, a crosshair in the middle of the screen; after the guess, a mark where it landed.
+    private func updateGuess(_ cam: ViewCamera, model: AppModel) {
+        crosshair.isHidden = true
+        aimMark.isHidden = true
+        switch model.guess {
+        case .aiming:
+            crosshair.isHidden = false
+            crosshair.position = CGPoint(x: CGFloat(cam.cx), y: CGFloat(cam.cy))
+            crosshair.opacity = model.aimBelowHorizon ? 1 : 0.35
+        case .revealed(let result):
+            guard let frame = model.localFrame,
+                  let p = cam.project(enu: SIMD3<Float>(frame.direction(to: result.point))),
+                  bounds.insetBy(dx: -40, dy: -40).contains(p) else { return }
+            aimMark.isHidden = false
+            place(aimMark, CGPoint(x: p.x - aimAnchor.x, y: p.y - aimAnchor.y))
+        default:
+            break
+        }
+    }
+
     // MARK: Focus
 
     /// Shows the focused city, or an arrow on the screen edge pointing the way to turn.
     /// Returns the city's index when it is on screen (its sprite is in use).
-    private func updateFocus(_ cam: ViewCamera, model: AppModel) -> Int? {
-        guard let index = model.focused, index < model.directions.count else {
+    private func updateFocus(_ cam: ViewCamera, model: AppModel, focus: Int?) -> Int? {
+        guard let index = focus, index < model.directions.count else {
             arrow.isHidden = true
             focusText.isHidden = true
             return nil

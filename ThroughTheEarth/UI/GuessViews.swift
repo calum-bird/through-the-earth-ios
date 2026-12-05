@@ -1,0 +1,149 @@
+import SwiftUI
+import UIKit
+
+/// The menu under the play button: pick how obscure the cities are, and the first round starts.
+struct DifficultyMenu: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Point at the city")
+                .font(.system(size: 13))
+                .foregroundStyle(Color.quietGrey)
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 8)
+            ForEach(Difficulty.allCases) { level in
+                Divider().overlay(Color.white.opacity(0.08))
+                Button {
+                    withAnimation(.ui) { model.startGuessing(level) }
+                } label: {
+                    HStack {
+                        Text(level.title)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Spacer(minLength: 16)
+                        Text(level.caption)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.quietGrey)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(height: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(width: 250)
+        .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+/// Top left during a round: the city to find, and where in the world that name belongs.
+struct GuessPrompt: View {
+    @ObservedObject var model: AppModel
+    var index: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("FIND")
+                .font(.system(size: 11, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(Color.quietGrey)
+            Text(model.data.names[index])
+                .font(.system(size: 21, weight: .semibold))
+                .foregroundStyle(.white)
+            Text("\(flagEmoji(model.data.country[index])) \(model.subtitle(index))")
+                .font(.system(size: 14))
+                .foregroundStyle(Color.quietGrey)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .cardSurface()
+    }
+}
+
+/// The one bright control on screen: lock in a guess, or move on to the next city.
+struct GuessButton: View {
+    var title: String
+    var systemName: String
+    var enabled = true
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: systemName).font(.system(size: 16, weight: .semibold))
+                Text(title).font(.system(size: 17, weight: .semibold))
+            }
+            .foregroundStyle(enabled ? Color.black : Color.quietGrey)
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+            .background(enabled ? Color.white : .clear, in: Capsule())
+            .glass(Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .animation(.ui, value: enabled)
+    }
+}
+
+/// Bottom of the screen while aiming.
+struct LockInButton: View {
+    @ObservedObject var model: AppModel
+    @State private var haptic = UINotificationFeedbackGenerator()
+
+    var body: some View {
+        GuessButton(title: model.aimBelowHorizon ? "Lock in" : "Aim below the horizon",
+                    systemName: model.aimBelowHorizon ? "scope" : "arrow.down",
+                    enabled: model.aimBelowHorizon) {
+            haptic.notificationOccurred(.success)
+            withAnimation(.ui) { model.lockIn() }
+        }
+        .onAppear { haptic.prepare() }
+    }
+}
+
+/// How far off the guess was, and what it was actually pointing at.
+struct GuessResultCard: View {
+    @ObservedObject var model: AppModel
+    var result: GuessResult
+
+    var body: some View {
+        let miss = model.distanceParts(km: result.missKm)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(miss.number)
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(.white)
+                    .monospacedDigit()
+                Text("\(miss.unit) off")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Color.quietGrey)
+                Spacer(minLength: 0)
+            }
+            if let pointedAt {
+                Text(pointedAt)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color.nearWhite)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .cardSurface()
+    }
+
+    /// "You pointed at Osaka, Japan" when the aim landed on or beside a city; otherwise how far from the nearest.
+    private var pointedAt: String? {
+        guard let i = result.nearest, i < model.data.count else { return nil }
+        let place = "\(model.data.names[i]), \(model.regions.countryName(model.data.country[i]))"
+        if i == result.target, result.nearestKm < 100 { return "Right on \(model.data.names[i])." }
+        if result.nearestKm < 100 { return "You pointed at \(place)." }
+        let d = model.distanceParts(km: result.nearestKm)
+        return "You pointed \(d.number) \(d.unit) from \(place)."
+    }
+}

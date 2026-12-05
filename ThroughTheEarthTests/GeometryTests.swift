@@ -30,4 +30,24 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(km, 343, accuracy: 5)
         XCTAssertEqual(Geo.chordKm(theta: .pi), 2 * Earth.radiusKm, accuracy: 1e-9)
     }
+
+    func testLineOfSightComesOutWhereItWasAimed() {
+        let frame = LocalFrame(lat: 48.42, lon: -123.37)
+        let tokyo = unitVector(lat: 35.68, lon: 139.69)
+        let out = frame.exit(enu: simd_normalize(frame.direction(to: tokyo)))
+        XCTAssertNotNil(out)
+        XCTAssertEqual(centralAngle(out ?? .zero, tokyo), 0, accuracy: 1e-9)
+        // Straight down comes out at the antipode; level or upwards never enters the ground.
+        let down = frame.exit(enu: SIMD3(0, 0, -1)) ?? .zero
+        XCTAssertEqual(centralAngle(down, -frame.origin), 0, accuracy: 1e-9)
+        XCTAssertNil(frame.exit(enu: SIMD3(0, 1, 0)))
+        XCTAssertNil(GuessGame.exitPoint(frame: frame, aim: SIMD3(0, 1, -0.001)))
+    }
+
+    func testOneDegreeOfTiltIsTwoDegreesOfEarth() {
+        let frame = LocalFrame(lat: 0, lon: 0)
+        let a = frame.exit(enu: Geo.direction(bearing: 1, depression: 30 * .pi / 180)) ?? .zero
+        let b = frame.exit(enu: Geo.direction(bearing: 1, depression: 31 * .pi / 180)) ?? .zero
+        XCTAssertEqual(centralAngle(a, b) * 180 / .pi, 2, accuracy: 1e-9)
+    }
 }

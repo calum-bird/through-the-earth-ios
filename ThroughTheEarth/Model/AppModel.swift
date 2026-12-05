@@ -1,6 +1,7 @@
 import Combine
 import CoreLocation
 import Foundation
+import QuartzCore
 import simd
 
 enum MapMode: Int, CaseIterable {
@@ -55,6 +56,14 @@ final class AppModel: ObservableObject {
     @Published private(set) var results: [Int] = []
 
     @Published private(set) var histogram: [Int] = Array(repeating: 0, count: 16)
+
+    // MARK: Guessing game
+    @Published private(set) var guess: GuessState?
+    /// While aiming: whether the centre of the screen looks into the ground, so a guess can be locked in.
+    @Published private(set) var aimBelowHorizon = false
+    private var difficulty = Difficulty.medium
+    private var aimTrace = AimTrace()
+    private var askedTargets = Set<Int>()
 
     let usesMiles: Bool
 
@@ -208,6 +217,96 @@ final class AppModel: ObservableObject {
         focused = focused == s ? nil : s
     }
 
+    // MARK: Guessing game
+
+    /// A round needs to know where you are and where every city is.
+    var canPlay: Bool { localFrame != nil && data.count > 0 && distanceKm.count == data.count }
+
+    /// The city being looked for, once a round is under way.
+    var guessTarget: Int? {
+        switch guess {
+        case .aiming(let target): return target
+        case .revealed(let result): return result.target
+        default: return nil
+        }
+    }
+
+    /// The map is hidden while aiming and always shown for the reveal; otherwise it is the user's choice.
+    var shownMapMode: MapMode {
+        switch guess {
+        case .aiming: return .none
+        case .revealed: return .full
+        default: return mapMode
+        }
+    }
+
+    /// The one city the overlay singles out: the revealed target, or the city in focus mode.
+    var shownFocus: Int? {
+        switch guess {
+        case .aiming: return nil
+        case .revealed(let result): return result.target
+        default: return focused
+        }
+    }
+
+    var hidesCities: Bool {
+        if case .aiming = guess { return true }
+        return false
+    }
+
+    func toggleGuessMenu() {
+        if guess == .choosing {
+            guess = nil
+        } else if guess == nil, canPlay {
+            searchOpen = false
+            settingsOpen = false
+            guess = .choosing
+        }
+    }
+
+    func startGuessing(_ difficulty: Difficulty) {
+        self.difficulty = difficulty
+        nextGuess()
+    }
+
+    func nextGuess() {
+        var rng = SystemRandomNumberGenerator()
+        guard canPlay, let target = GuessGame.pickTarget(data: data, distanceKm: distanceKm, difficulty: difficulty,
+                                                         excluding: askedTargets, using: &rng) else {
+            guess = nil
+            return
+        }
+        askedTargets.insert(target)
+        searchOpen = false
+        settingsOpen = false
+        focused = nil
+        selected = nil
+        aimTrace.clear()
+        aimBelowHorizon = false
+        guess = .aiming(target: target)
+    }
+
+    /// Called every frame with the direction the centre of the screen looks along, in east/north/up.
+    func noteAim(_ aim: SIMD3<Float>, at time: CFTimeInterval) {
+        guard case .aiming = guess else { return }
+        aimTrace.add(aim, at: time)
+        // A little hysteresis so the button does not flicker with the phone held on the horizon.
+        let ok = aim.z < -GuessGame.minDip * (aimBelowHorizon ? 1 : 2)
+        if ok != aimBelowHorizon { aimBelowHorizon = ok }
+    }
+
+    /// Score the guess on where the phone pointed just before the tap, falling back to where it points now.
+    func lockIn() {
+        guard case .aiming(let target) = guess, let frame = localFrame, target < data.count else { return }
+        let aims = [aimTrace.aim(before: CACurrentMediaTime()), aimTrace.latest].compactMap { $0 }
+        guard let point = aims.lazy.compactMap({ GuessGame.exitPoint(frame: frame, aim: $0) }).first else { return }
+        guess = .revealed(GuessGame.result(target: target, point: point, data: data))
+    }
+
+    func endGuessing() {
+        guess = nil
+    }
+
     // MARK: Search
 
     private func runSearch() {
@@ -232,7 +331,8 @@ final class AppModel: ObservableObject {
 
     #if DEBUG
     /// Debug builds only: open a UI state from launch arguments, for screenshots without touch input.
-    /// `-demoSelect Tokyo`, `-demoFocus Paris`, `-demoSearch paris`, `-demoSettings 1`.
+    /// `-demoSelect Tokyo`, `-demoFocus Paris`, `-demoSearch paris`, `-demoSettings 1`,
+    /// `-demoGuess menu|easy|medium|hard`, and `-demoGuessReveal 1` to lock the guess in after a moment.
     private func applyDemoState() {
         let d = UserDefaults.standard
         func find(_ name: String) -> Int? { searcher?.search(name, limit: 1).first }
@@ -241,6 +341,20 @@ final class AppModel: ObservableObject {
         if let q = d.string(forKey: "demoSearch") { searchOpen = true; query = q }
         if d.bool(forKey: "demoSettings") { settingsOpen = true }
         if d.bool(forKey: "demoFlag") { showCountry = true }
+        if let g = d.string(forKey: "demoGuess") {
+            Task {
+                // The directions to every place are worked out a moment after the data arrives.
+                while !canPlay { try? await Task.sleep(nanoseconds: 100_000_000) }
+                if let level = Difficulty.allCases.first(where: { $0.title.lowercased() == g }) {
+                    startGuessing(level)
+                } else {
+                    toggleGuessMenu()
+                }
+                guard d.bool(forKey: "demoGuessReveal") else { return }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                lockIn()
+            }
+        }
     }
     #endif
 
@@ -255,7 +369,10 @@ final class AppModel: ObservableObject {
 
     func distanceParts(_ index: Int) -> (number: String, unit: String)? {
         guard index < distanceKm.count else { return nil }
-        let km = Double(distanceKm[index])
+        return distanceParts(km: Double(distanceKm[index]))
+    }
+
+    func distanceParts(km: Double) -> (number: String, unit: String) {
         let value = usesMiles ? km / 1.609344 : km
         let rounded = value < 10 ? (value * 10).rounded() / 10 : value.rounded()
         let s = value < 10 ? String(format: "%.1f", rounded) : (AppModel.integer.string(from: NSNumber(value: rounded)) ?? "\(Int(rounded))")
