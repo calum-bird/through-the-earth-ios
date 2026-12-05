@@ -16,6 +16,17 @@ open ThroughTheEarth.xcodeproj
 
 The simulator has no camera or motion sensors, so drag to look around.
 
+## Layout
+
+| Folder | What lives there |
+|---|---|
+| `App` | Entry point, performance logging |
+| `Geo` | Sphere maths, the pinhole camera, 3D clipping |
+| `Model` | City and map data, search, app state |
+| `Sensors` | Orientation, location, camera |
+| `Render` | Metal map, label layout, label layers, the frame loop |
+| `UI` | SwiftUI controls |
+
 ## Data
 
 `python3 tools/build_data.py <raw-dir> ThroughTheEarth/Data` rebuilds the bundled data; see the script for sources.
