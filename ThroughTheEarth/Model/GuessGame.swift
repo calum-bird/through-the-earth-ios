@@ -1,14 +1,19 @@
 import Foundation
 import simd
 
-/// How well known the cities in a round are, by population.
+/// How well known the cities in a round are, by population. The tutorial asks for the very largest
+/// and leads to each with an arrow, to show how aiming works.
 enum Difficulty: Int, CaseIterable, Identifiable {
-    case easy, medium, hard
+    case tutorial, easy, medium, hard
 
     var id: Int { rawValue }
 
+    /// An arrow shows the way to the city while aiming.
+    var guided: Bool { self == .tutorial }
+
     var title: String {
         switch self {
+        case .tutorial: return "Tutorial"
         case .easy: return "Easy"
         case .medium: return "Medium"
         case .hard: return "Hard"
@@ -17,6 +22,7 @@ enum Difficulty: Int, CaseIterable, Identifiable {
 
     var caption: String {
         switch self {
+        case .tutorial: return "Follow the arrow"
         case .easy: return "Over 5M people"
         case .medium: return "1M to 5M"
         case .hard: return "300k to 1M"
@@ -26,6 +32,7 @@ enum Difficulty: Int, CaseIterable, Identifiable {
     /// Cities asked for have at least `lowerBound` people and fewer than `upperBound`.
     var population: Range<Int> {
         switch self {
+        case .tutorial: return 10_000_000..<Int.max
         case .easy: return 5_000_000..<Int.max
         case .medium: return 1_000_000..<5_000_000
         case .hard: return 300_000..<1_000_000
@@ -40,6 +47,8 @@ struct GuessResult: Equatable {
     var point: SIMD3<Double>
     /// Surface distance from that point to the target.
     var missKm: Double
+    /// Out of `GuessGame.maxPoints`.
+    var points: Int
     /// The city over 100k nearest that point, and how far from it.
     var nearest: Int?
     var nearestKm: Double
@@ -51,6 +60,8 @@ enum GuessState: Equatable {
     case choosing
     case aiming(target: Int)
     case revealed(GuessResult)
+    /// Every round of the game is played and the total is on show.
+    case finished
 }
 
 enum GuessGame {
@@ -60,6 +71,24 @@ enum GuessGame {
     static let minDip: Float = 0.0044
     /// "You pointed near X" names the nearest city of at least this size.
     static let landmarkPopulation = 100_000
+
+    /// Where a shared score sends people. The app has no App Store page yet, so this is its home on GitHub.
+    static let shareURL = "https://github.com/calum-bird/through-the-earth-ios"
+
+    static let rounds = 5
+    static let maxPoints = 100
+    /// A miss this small scores full marks: about what the compass and a steady hand allow.
+    static let fullMarksKm = 100.0
+    /// A miss this large scores nothing.
+    static let zeroKm = 5_000.0
+
+    /// Points fall with the logarithm of the miss, so halving it is always worth the same 18 points:
+    /// 100 km or less scores 100, 250 km 77, 500 km 59, 1,000 km 41, 2,500 km 18, 5,000 km or more 0.
+    /// The right country scores well; the right continent does not.
+    static func points(missKm: Double) -> Int {
+        let t = log(max(missKm, fullMarksKm) / fullMarksKm) / log(zeroKm / fullMarksKm)
+        return Int((Double(maxPoints) * (1 - min(t, 1))).rounded())
+    }
 
     /// Where a line of sight (a unit vector in east, north, up) leaves the Earth, or nil at or above the horizon.
     static func exitPoint(frame: LocalFrame, aim: SIMD3<Float>) -> SIMD3<Double>? {
@@ -97,7 +126,8 @@ enum GuessGame {
     static func result(target: Int, point: SIMD3<Double>, data: CityData) -> GuessResult {
         let miss = Geo.surfaceKm(theta: centralAngle(SIMD3<Double>(data.unit[target]), point))
         let near = nearest(to: point, data: data, among: data.prefixCount(atLeast: landmarkPopulation))
-        return GuessResult(target: target, point: point, missKm: miss, nearest: near?.index, nearestKm: near?.km ?? 0)
+        return GuessResult(target: target, point: point, missKm: miss, points: points(missKm: miss),
+                           nearest: near?.index, nearestKm: near?.km ?? 0)
     }
 }
 

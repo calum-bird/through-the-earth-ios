@@ -32,6 +32,12 @@ struct ContentView: View {
                     RoundButton(systemName: "xmark") { withAnimation(.ui) { model.endGuessing() } }
                 }
                 .transition(.opacity.combined(with: .offset(y: -12)))
+            } else if model.guess == .finished {
+                HStack {
+                    Spacer(minLength: 0)
+                    RoundButton(systemName: "xmark") { withAnimation(.ui) { model.endGuessing() } }
+                }
+                .transition(.opacity)
             } else {
                 HStack(alignment: .top, spacing: 12) {
                     SearchControl(model: model)
@@ -91,13 +97,37 @@ struct ContentView: View {
         VStack(alignment: .trailing, spacing: 12) {
             switch model.guess {
             case .aiming:
-                LockInButton(model: model)
+                if model.difficulty.guided {
+                    GuessHint(text: "Follow the arrow until the city is under the crosshair")
+                        .transition(.opacity)
+                }
+                LockInButton(belowHorizon: model.aimBelowHorizon) { withAnimation(.ui) { model.lockIn() } }
                     .transition(.offset(y: 24).combined(with: .opacity))
             case .revealed(let result):
                 GuessResultCard(model: model, result: result)
                     .transition(.offset(y: 24).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .bottom)))
-                GuessButton(title: "Next city", systemName: "arrow.right") { withAnimation(.ui) { model.nextGuess() } }
+                GuessButton(title: model.guessIsLastRound ? "See score" : "Next city", systemName: "arrow.right") {
+                    withAnimation(.ui) { model.advanceGuessing() }
+                }
+                .transition(.offset(y: 24).combined(with: .opacity))
+            case .finished:
+                GuessSummaryCard(model: model)
+                    .transition(.offset(y: 24).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .bottom)))
+                if model.difficulty.guided {
+                    // A guided score is not one to share; the tutorial leads on to picking a real game.
+                    GuessButton(title: "Play a game", systemName: "arrow.right") {
+                        withAnimation(.ui) { model.chooseGuessDifficulty() }
+                    }
                     .transition(.offset(y: 24).combined(with: .opacity))
+                } else {
+                    HStack(spacing: 12) {
+                        GuessButton(title: "Play again", systemName: "arrow.counterclockwise") {
+                            withAnimation(.ui) { model.startGuessing(model.difficulty) }
+                        }
+                        GuessShareButton(text: model.guessShareText)
+                    }
+                    .transition(.offset(y: 24).combined(with: .opacity))
+                }
             default:
                 if let s = model.selected, s < model.data.count, !model.searchOpen {
                     CityCard(model: model, index: s)

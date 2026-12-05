@@ -1,20 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// The menu under the play button: pick how obscure the cities are, and the first round starts.
+/// The menu under the play button: the tutorial, or how obscure the cities are. Picking one starts the first round.
 struct DifficultyMenu: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Point at the city")
-                .font(.system(size: 13))
-                .foregroundStyle(Color.quietGrey)
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 8)
             ForEach(Difficulty.allCases) { level in
-                Divider().overlay(Color.white.opacity(0.08))
+                if level != Difficulty.allCases.first { Divider().overlay(Color.white.opacity(0.08)) }
                 Button {
                     withAnimation(.ui) { model.startGuessing(level) }
                 } label: {
@@ -46,7 +40,7 @@ struct GuessPrompt: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("FIND")
+            Text("\(model.difficulty.guided ? "TUTORIAL" : "FIND") · \(model.guessRoundNumber) OF \(GuessGame.rounds)")
                 .font(.system(size: 11, weight: .semibold))
                 .kerning(1.2)
                 .foregroundStyle(Color.quietGrey)
@@ -91,16 +85,20 @@ struct GuessButton: View {
 }
 
 /// Bottom of the screen while aiming.
+///
+/// Whether the aim is below the horizon is handed in by the parent rather than observed here: a button
+/// that is still sliding in can miss the first update, and then shows the hint until the aim crosses again.
 struct LockInButton: View {
-    @ObservedObject var model: AppModel
+    var belowHorizon: Bool
+    var action: () -> Void
     @State private var haptic = UINotificationFeedbackGenerator()
 
     var body: some View {
-        GuessButton(title: model.aimBelowHorizon ? "Lock in" : "Aim below the horizon",
-                    systemName: model.aimBelowHorizon ? "scope" : "arrow.down",
-                    enabled: model.aimBelowHorizon) {
+        GuessButton(title: belowHorizon ? "Lock in" : "Aim below the horizon",
+                    systemName: belowHorizon ? "scope" : "arrow.down",
+                    enabled: belowHorizon) {
             haptic.notificationOccurred(.success)
-            withAnimation(.ui) { model.lockIn() }
+            action()
         }
         .onAppear { haptic.prepare() }
     }
@@ -122,7 +120,11 @@ struct GuessResultCard: View {
                 Text("\(miss.unit) off")
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(Color.quietGrey)
-                Spacer(minLength: 0)
+                Spacer(minLength: 8)
+                Text("+\(result.points)")
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(Color.focusCyan)
+                    .monospacedDigit()
             }
             if let pointedAt {
                 Text(pointedAt)
@@ -145,5 +147,90 @@ struct GuessResultCard: View {
         if result.nearestKm < 100 { return "You pointed at \(place)." }
         let d = model.distanceParts(km: result.nearestKm)
         return "You pointed \(d.number) \(d.unit) from \(place)."
+    }
+}
+
+/// The end of a game: the total, and each city with how far off the guess was and what it scored.
+struct GuessSummaryCard: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(model.guessTotal)")
+                    .font(.system(size: 44, weight: .bold))
+                    .foregroundStyle(.white)
+                Text("/ \(GuessGame.rounds * GuessGame.maxPoints)")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(Color.quietGrey)
+            }
+            .monospacedDigit()
+
+            VStack(spacing: 0) {
+                ForEach(Array(model.guessRounds.enumerated()), id: \.offset) { _, round in
+                    Divider().overlay(Color.white.opacity(0.08))
+                    row(round)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
+        .cardSurface()
+    }
+
+    private func row(_ round: GuessResult) -> some View {
+        let miss = model.distanceParts(km: round.missKm)
+        return HStack(spacing: 8) {
+            Text(flagEmoji(model.data.country[round.target])).font(.system(size: 17))
+            Text(model.data.names[round.target])
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text("\(miss.number) \(miss.unit)")
+                .font(.system(size: 14))
+                .foregroundStyle(Color.quietGrey)
+            Text("\(round.points)")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.focusCyan)
+                .frame(minWidth: 30, alignment: .trailing)
+        }
+        .monospacedDigit()
+        .frame(height: 38)
+    }
+}
+
+/// The system share sheet with the final score and a link to the app, as a round button beside "Play again".
+struct GuessShareButton: View {
+    var text: String
+
+    var body: some View {
+        ShareLink(item: text) {
+            Image(systemName: "square.and.arrow.up")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+                .offset(y: -1)
+                .frame(width: 52, height: 52)
+                .glass(Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// One line of help above the button during the tutorial.
+struct GuessHint: View {
+    var text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(Color.nearWhite)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .glass(Capsule())
+            .frame(maxWidth: .infinity)
     }
 }

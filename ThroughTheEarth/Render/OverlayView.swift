@@ -84,16 +84,8 @@ final class OverlayView: UIView {
     static let focusCyan = UIColor(hex: 0x00e5ff)
     static let aimYellow = UIColor(hex: 0xffd43b)
 
-    static func dotColor(_ population: Int32) -> UIColor {
-        switch population {
-        case 10_000_000...: return UIColor(hex: 0xff5a5f)
-        case 5_000_000..<10_000_000: return UIColor(hex: 0xffa94d)
-        case 2_000_000..<5_000_000: return UIColor(hex: 0xffe066)
-        case 1_000_000..<2_000_000: return UIColor(hex: 0x9be15d)
-        case 100_000..<1_000_000: return UIColor(hex: 0x74c0fc)
-        default: return UIColor(hex: 0xb9c6d6)
-        }
-    }
+    /// Every city's dot is the same colour; its size alone says how big the city is.
+    static let dotColor = UIColor.white
 
     private struct LabelText {
         var name: NSAttributedString
@@ -187,7 +179,7 @@ final class OverlayView: UIView {
             // A thin dark rim, then the dot.
             ctx.setFillColor(UIColor.black.withAlphaComponent(0.45).cgColor)
             ctx.fillEllipse(in: CGRect(x: a.x - r - 1, y: a.y - r - 1, width: 2 * r + 2, height: 2 * r + 2))
-            ctx.setFillColor((tint ?? OverlayView.dotColor(model.data.population[i])).cgColor)
+            ctx.setFillColor((tint ?? OverlayView.dotColor).cgColor)
             ctx.fillEllipse(in: CGRect(x: a.x - r, y: a.y - r, width: 2 * r, height: 2 * r))
             if marked {
                 ctx.setStrokeColor((tint ?? .white).cgColor)
