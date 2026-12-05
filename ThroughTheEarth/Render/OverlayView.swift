@@ -21,6 +21,9 @@ final class OverlayView: UIView {
     /// How present the map's names are (0...1), following the map-mode crossfade.
     var mapLabelAmount: CGFloat = 1
 
+    /// True while any label is part-way through a fade, so the view needs another frame even if the phone is still.
+    private(set) var isAnimating = false
+
     // Labels fade in and out rather than popping. Values run from -appearDelay (just accepted,
     // not yet visible) to 1 (fully shown), moving one unit per `fadeTime`.
     private var cityFade: [Int: Float] = [:]
@@ -109,8 +112,10 @@ final class OverlayView: UIView {
         let ready = model.directions.count == model.data.count && !model.directions.isEmpty
         guard ready else { return }
 
+        // After a pause in drawing (the phone was still), carry on as if one frame had passed.
         let now = CACurrentMediaTime()
-        let step = Float(min(max(now - lastTime, 0), 0.1)) / OverlayView.fadeTime
+        let elapsed = now - lastTime
+        let step = Float(elapsed > 0.1 ? 1.0 / 60 : max(elapsed, 0)) / OverlayView.fadeTime
         lastTime = now
 
         if model.focused != nil {
@@ -148,7 +153,13 @@ final class OverlayView: UIView {
         }
 
         if let f = model.focused { drawFocus(ctx, cam: cam, model: model, index: f) }
-        if mapLabelAmount > 0.01 { drawMapLabels(ctx, cam: cam, model: model, step: step) }
+        if mapLabelAmount > 0.01 {
+            drawMapLabels(ctx, cam: cam, model: model, step: step)
+        } else {
+            mapFade.removeAll(keepingCapacity: true)
+            mapShown.removeAll(keepingCapacity: true)
+        }
+        isAnimating = cityFade.values.contains { $0 < 1 } || mapFade.values.contains { $0 < 1 }
     }
 
     private func drawCity(_ ctx: CGContext, _ l: PlacedLabel, model: AppModel, selected: Bool, color: UIColor? = nil, fade: CGFloat = 1) {

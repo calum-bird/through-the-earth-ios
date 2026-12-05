@@ -12,6 +12,8 @@ final class PerfMonitor {
     let enabled = UserDefaults.standard.bool(forKey: "perfLog")
     var labels = 0
     var cities = 0
+    /// Frames actually redrawn this second (the rest were skipped because nothing changed).
+    var redraws = 0
 
     private let start = CACurrentMediaTime()
     private var windowStart = CACurrentMediaTime()
@@ -52,11 +54,11 @@ final class PerfMonitor {
             let i = l.rawValue
             return String(format: "%.1f/%.1f", count[i] > 0 ? sum[i] / Double(count[i]) * 1000 : 0, peak[i] * 1000)
         }
-        print(String(format: "PERF fps=%.0f late=%d globe_ms(avg/max)=%@ overlay_ms(avg/max)=%@ cpu=%.0f%% mem=%.0fMB thermal=%d cities=%d labels=%d",
-                     fps, slowFrames, ms(.globe), ms(.overlay), PerfMonitor.cpuPercent(), PerfMonitor.memoryMB(),
+        print(String(format: "PERF fps=%.0f drawn=%d late=%d globe_ms(avg/max)=%@ overlay_ms(avg/max)=%@ cpu=%.0f%% mem=%.0fMB thermal=%d cities=%d labels=%d",
+                     fps, redraws, slowFrames, ms(.globe), ms(.overlay), PerfMonitor.cpuPercent(), PerfMonitor.memoryMB(),
                      ProcessInfo.processInfo.thermalState.rawValue, cities, labels))
         windowStart = now
-        frames = 0; slowFrames = 0
+        frames = 0; slowFrames = 0; redraws = 0
         sum = [0, 0]; peak = [0, 0]; count = [0, 0]
     }
 
