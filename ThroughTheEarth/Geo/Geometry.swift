@@ -54,6 +54,15 @@ struct LocalFrame {
     func direction(lat: Double, lon: Double) -> SIMD3<Double> {
         direction(to: unitVector(lat: lat, lon: lon))
     }
+
+    /// Where a line of sight (a unit vector in east, north, up) comes out of the Earth again,
+    /// as a unit vector from the centre. Nil when it looks at or above the horizon.
+    func exit(enu d: SIMD3<Double>) -> SIMD3<Double>? {
+        guard d.z < 0 else { return nil }
+        let world = east * d.x + north * d.y + up * d.z
+        // From the surface, a unit direction dipping by d.z travels a chord of -2·d.z radii.
+        return simd_normalize(origin - world * (2 * d.z))
+    }
 }
 
 enum Geo {

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One full-screen view: camera feed, an overlay on top, and five small controls.
+/// One full-screen view: camera feed, an overlay on top, and a handful of small controls.
 struct ContentView: View {
     @StateObject private var model = AppModel()
 
@@ -24,20 +24,53 @@ struct ContentView: View {
 
     private var topBar: some View {
         ZStack(alignment: .top) {
-            HStack(alignment: .top, spacing: 12) {
-                SearchControl(model: model)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if !model.searchOpen {
-                    RoundButton(systemName: "gearshape.fill", active: model.settingsOpen) {
-                        withAnimation(.ui) { model.settingsOpen.toggle() }
-                    }
-                    .transition(.scale(scale: 0.5).combined(with: .opacity))
+            if let target = model.guessTarget, target < model.data.count {
+                // A round replaces the usual controls with the city to find and a way out.
+                HStack(alignment: .top, spacing: 12) {
+                    GuessPrompt(model: model, index: target)
+                    Spacer(minLength: 0)
+                    RoundButton(systemName: "xmark") { withAnimation(.ui) { model.endGuessing() } }
                 }
+                .transition(.opacity.combined(with: .offset(y: -12)))
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    SearchControl(model: model)
+                        .frame(maxWidth: model.searchOpen ? .infinity : nil, alignment: .leading)
+                    if !model.searchOpen {
+                        RoundButton(systemName: "play.fill", active: model.guess == .choosing) {
+                            withAnimation(.ui) { model.toggleGuessMenu() }
+                        }
+                        .opacity(model.canPlay ? 1 : 0.4)
+                        .disabled(!model.canPlay)
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+
+                        // The focus chip sits in the room between the buttons.
+                        ZStack {
+                            if let f = model.focused, !model.settingsOpen, model.guess == nil, f < model.data.count {
+                                FocusChip(name: model.data.names[f]) { withAnimation(.ui) { model.focused = nil } }
+                                    .padding(.top, 4)
+                                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+
+                        RoundButton(systemName: "gearshape.fill", active: model.settingsOpen) {
+                            withAnimation(.ui) {
+                                if model.guess == .choosing { model.toggleGuessMenu() }
+                                model.settingsOpen.toggle()
+                            }
+                        }
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+                    }
+                }
+                .transition(.opacity)
             }
-            if let f = model.focused, !model.searchOpen, !model.settingsOpen, f < model.data.count {
-                FocusChip(name: model.data.names[f]) { withAnimation(.ui) { model.focused = nil } }
-                    .padding(.top, 6)
-                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+        }
+        .overlay(alignment: .topLeading) {
+            if model.guess == .choosing {
+                DifficultyMenu(model: model)
+                    .padding(.top, 56)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: UnitPoint(x: 0.3, y: 0))))
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -50,19 +83,33 @@ struct ContentView: View {
         .animation(.ui, value: model.searchOpen)
         .animation(.ui, value: model.settingsOpen)
         .animation(.ui, value: model.focused)
+        .animation(.ui, value: model.guess)
         .zIndex(1)
     }
 
     private var bottom: some View {
         VStack(alignment: .trailing, spacing: 12) {
-            if let s = model.selected, s < model.data.count, !model.searchOpen {
-                CityCard(model: model, index: s)
+            switch model.guess {
+            case .aiming:
+                LockInButton(model: model)
+                    .transition(.offset(y: 24).combined(with: .opacity))
+            case .revealed(let result):
+                GuessResultCard(model: model, result: result)
                     .transition(.offset(y: 24).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .bottom)))
+                GuessButton(title: "Next city", systemName: "arrow.right") { withAnimation(.ui) { model.nextGuess() } }
+                    .transition(.offset(y: 24).combined(with: .opacity))
+            default:
+                if let s = model.selected, s < model.data.count, !model.searchOpen {
+                    CityCard(model: model, index: s)
+                        .transition(.offset(y: 24).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .bottom)))
+                }
+                MapToggle(mode: $model.mapMode)
+                    .transition(.offset(y: 24).combined(with: .opacity))
             }
-            MapToggle(mode: $model.mapMode)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .animation(.ui, value: model.selected)
+        .animation(.ui, value: model.guess)
     }
 }
 
