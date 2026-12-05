@@ -1,0 +1,311 @@
+import Combine
+import CoreLocation
+import Foundation
+import simd
+
+enum MapMode: Int, CaseIterable {
+    case none, coastlines, full
+}
+
+/// Everything the screen shows that is not sensor state: the data, the user's choices,
+/// and the per-location cache of directions to every place.
+@MainActor
+final class AppModel: ObservableObject {
+    // MARK: Data
+    @Published private(set) var data: CityData = .empty
+    @Published private(set) var fullDataLoaded = false
+    private(set) var regions = Regions()
+    private(set) var globe = GlobeData()
+    private var searcher: CitySearch?
+
+    // MARK: Location
+    @Published private(set) var fix: Fix?
+    @Published private(set) var statusFix: Fix?
+    @Published private(set) var authorization: CLAuthorizationStatus = .notDetermined
+
+    /// For the fix in `fix`: east/north/up chord vectors, central angle / π, and surface distance in km.
+    private(set) var directions: [SIMD3<Float>] = []
+    private(set) var far: [Float] = []
+    private(set) var distanceKm: [Float] = []
+    private(set) var localFrame: LocalFrame?
+    /// Bumped whenever the arrays above change, so the renderer can drop caches.
+    private(set) var geometryVersion = 0
+
+    // MARK: Choices
+    @Published var mapMode: MapMode {
+        didSet { UserDefaults.standard.set(mapMode.rawValue, forKey: "mapMode") }
+    }
+    /// Nothing below this population is drawn, however close.
+    @Published var cutoff: Int {
+        didSet {
+            UserDefaults.standard.set(cutoff, forKey: "cutoff")
+            cutoffCount = data.prefixCount(atLeast: cutoff)
+        }
+    }
+    private(set) var cutoffCount = 0
+    @Published var selected: Int? {
+        didSet { if selected != oldValue { showCountry = false } }
+    }
+    @Published var focused: Int?
+    @Published var showCountry = false
+
+    @Published var searchOpen = false
+    @Published var settingsOpen = false
+    @Published var query = "" { didSet { runSearch() } }
+    @Published private(set) var results: [Int] = []
+
+    @Published private(set) var histogram: [Int] = Array(repeating: 0, count: 16)
+
+    let usesMiles: Bool
+
+    private let location = LocationSource()
+    private var searchGeneration = 0
+
+    init() {
+        let d = UserDefaults.standard
+        mapMode = d.object(forKey: "mapMode") == nil ? .full : MapMode(rawValue: d.integer(forKey: "mapMode")) ?? .full
+        cutoff = d.object(forKey: "cutoff") == nil ? 1_000_000 : max(1_000, d.integer(forKey: "cutoff"))
+        let region = Locale.current.region?.identifier ?? ""
+        let lang = Locale.current.language.languageCode?.identifier ?? ""
+        usesMiles = lang == "en" && ["US", "GB", "LR", "MM"].contains(region)
+    }
+
+    // MARK: Startup
+
+    func start() {
+        location.onFix = { [weak self] fix in self?.setFix(fix) }
+        location.onStatus = { [weak self] fix, auth in
+            self?.statusFix = fix
+            self?.authorization = auth
+        }
+        location.start()
+        loadData()
+    }
+
+    /// Cities over 100k load first so the app starts at once; all 226,664 places load behind them.
+    private func loadData() {
+        Task.detached(priority: .userInitiated) {
+            let regions = Regions.load()
+            let globe = GlobeData.load()
+            let top = CityData.load(resource: "top") ?? .empty
+            await MainActor.run {
+                self.regions = regions
+                self.globe = globe
+                self.setData(top)
+                PerfMonitor.shared.mark("top cities ready")
+            }
+            let full = CityData.load(resource: "cities") ?? top
+            let searcher = CitySearch(data: full, regions: regions)
+            let hist = AppModel.histogram(full)
+            await MainActor.run {
+                self.setData(full)
+                self.searcher = searcher
+                self.histogram = hist
+                self.fullDataLoaded = true
+                PerfMonitor.shared.mark("all places ready")
+                self.runSearch()
+                #if DEBUG
+                self.applyDemoState()
+                #endif
+            }
+        }
+    }
+
+    private func setData(_ newData: CityData) {
+        data = newData
+        cutoffCount = newData.prefixCount(atLeast: cutoff)
+        if searcher == nil { searcher = CitySearch(data: newData, regions: regions) }
+        recomputeGeometry()
+    }
+
+    private func setFix(_ f: Fix) {
+        fix = f
+        recomputeGeometry()
+    }
+
+    private func recomputeGeometry() {
+        guard let fix else { return }
+        let frame = LocalFrame(lat: fix.lat, lon: fix.lon)
+        let unit = data.unit
+        Task.detached(priority: .userInitiated) {
+            let (dirs, far, km) = AppModel.geometry(frame: frame, unit: unit)
+            await MainActor.run {
+                // Ignore a result that a newer fix or larger dataset has overtaken.
+                guard unit.count == self.data.count, self.fix.map({ $0.lat == frame.lat && $0.lon == frame.lon }) ?? false else { return }
+                self.localFrame = frame
+                self.directions = dirs
+                self.far = far
+                self.distanceKm = km
+                self.geometryVersion += 1
+                self.objectWillChange.send()
+            }
+        }
+    }
+
+    nonisolated static func geometry(frame: LocalFrame, unit: [SIMD3<Float>]) -> ([SIMD3<Float>], [Float], [Float]) {
+        let o = SIMD3<Float>(frame.origin)
+        let e = SIMD3<Float>(frame.east), n = SIMD3<Float>(frame.north), u = SIMD3<Float>(frame.up)
+        var dirs = [SIMD3<Float>](repeating: .zero, count: unit.count)
+        var far = [Float](repeating: 0, count: unit.count)
+        var km = [Float](repeating: 0, count: unit.count)
+        for i in 0..<unit.count {
+            let p = unit[i]
+            let v = p - o
+            dirs[i] = SIMD3(simd_dot(v, e), simd_dot(v, n), simd_dot(v, u))
+            let theta = atan2(simd_length(simd_cross(o, p)), simd_dot(o, p))
+            far[i] = theta / .pi
+            km[i] = theta * Float(Earth.radiusKm)
+        }
+        return (dirs, far, km)
+    }
+
+    // MARK: Histogram and slider
+
+    /// The slider runs on a log scale from 10M on the left to 1k on the right.
+    static let sliderMaxPop = 10_000_000.0
+    static let sliderMinPop = 1_000.0
+    nonisolated static let bins = 16
+
+    static func population(atSlider t: Double) -> Int {
+        let p = pow(10, log10(sliderMaxPop) - t * (log10(sliderMaxPop) - log10(sliderMinPop)))
+        return roundTwoSignificant(p)
+    }
+
+    static func slider(forPopulation p: Int) -> Double {
+        let l = log10(Double(max(p, 1)))
+        return min(max((log10(sliderMaxPop) - l) / (log10(sliderMaxPop) - log10(sliderMinPop)), 0), 1)
+    }
+
+    static func roundTwoSignificant(_ x: Double) -> Int {
+        guard x > 0 else { return 0 }
+        let mag = pow(10, floor(log10(x)) - 1)
+        return Int((x / mag).rounded() * mag)
+    }
+
+    nonisolated static func histogram(_ data: CityData) -> [Int] {
+        var bins = [Int](repeating: 0, count: Self.bins)
+        let hi = log10(10_000_000.0), lo = log10(1_000.0)
+        for p in data.population where p >= 1_000 {
+            let t = (hi - log10(Double(p))) / (hi - lo)
+            bins[min(max(Int(t * Double(Self.bins)), 0), Self.bins - 1)] += 1
+        }
+        return bins
+    }
+
+    // MARK: Selection and focus
+
+    func select(_ index: Int?) {
+        selected = index
+    }
+
+    func focus(_ index: Int?) {
+        focused = index
+        if let index { selected = index }
+    }
+
+    func toggleFocusOnSelected() {
+        guard let s = selected else { return }
+        focused = focused == s ? nil : s
+    }
+
+    // MARK: Search
+
+    private func runSearch() {
+        let q = query
+        searchGeneration += 1
+        let gen = searchGeneration
+        guard let searcher, !q.trimmingCharacters(in: .whitespaces).isEmpty else { results = []; return }
+        Task.detached(priority: .userInitiated) {
+            let r = searcher.search(q)
+            await MainActor.run {
+                guard gen == self.searchGeneration else { return }
+                self.results = r
+            }
+        }
+    }
+
+    func pickResult(_ index: Int) {
+        searchOpen = false
+        query = ""
+        focus(index)
+    }
+
+    #if DEBUG
+    /// Debug builds only: open a UI state from launch arguments, for screenshots without touch input.
+    /// `-demoSelect Tokyo`, `-demoFocus Paris`, `-demoSearch paris`, `-demoSettings 1`.
+    private func applyDemoState() {
+        let d = UserDefaults.standard
+        func find(_ name: String) -> Int? { searcher?.search(name, limit: 1).first }
+        if let n = d.string(forKey: "demoSelect"), let i = find(n) { select(i) }
+        if let n = d.string(forKey: "demoFocus"), let i = find(n) { focus(i) }
+        if let q = d.string(forKey: "demoSearch") { searchOpen = true; query = q }
+        if d.bool(forKey: "demoSettings") { settingsOpen = true }
+        if d.bool(forKey: "demoFlag") { showCountry = true }
+    }
+    #endif
+
+    // MARK: Formatting
+
+    private static let integer: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.maximumFractionDigits = 0
+        return f
+    }()
+
+    func distanceParts(_ index: Int) -> (number: String, unit: String)? {
+        guard index < distanceKm.count else { return nil }
+        let km = Double(distanceKm[index])
+        let value = usesMiles ? km / 1.609344 : km
+        let rounded = value < 10 ? (value * 10).rounded() / 10 : value.rounded()
+        let s = value < 10 ? String(format: "%.1f", rounded) : (AppModel.integer.string(from: NSNumber(value: rounded)) ?? "\(Int(rounded))")
+        return (s, usesMiles ? "mi" : "km")
+    }
+
+    func distanceText(_ index: Int) -> String {
+        guard let p = distanceParts(index) else { return "" }
+        return "\(p.number) \(p.unit)"
+    }
+
+    static func compactPopulation(_ p: Int) -> String {
+        let x = Double(p)
+        func fmt(_ v: Double, _ suffix: String) -> String {
+            let s = v >= 100 ? String(format: "%.0f", v) : v >= 10 ? String(format: "%.0f", v) : String(format: "%.1f", v)
+            return s + suffix
+        }
+        if x >= 1_000_000_000 { return fmt(x / 1_000_000_000, "B") }
+        if x >= 1_000_000 { return fmt(x / 1_000_000, "M") }
+        if x >= 1_000 { return fmt(x / 1_000, "k") }
+        return "\(p)"
+    }
+
+    func populationText(_ index: Int) -> String {
+        AppModel.integer.string(from: NSNumber(value: data.population[index])) ?? "\(data.population[index])"
+    }
+
+    func subtitle(_ index: Int) -> String {
+        let cc = data.country[index]
+        let country = regions.countryName(cc)
+        if let r = regions.regionName(cc, data.admin1[index]), r != data.names[index] { return "\(r), \(country)" }
+        return country
+    }
+
+    /// One line for the settings panel saying where the GPS fix came from.
+    var gpsStatus: String {
+        switch authorization {
+        case .denied, .restricted:
+            return statusFix.map { "Location off · using fix from \(Self.age($0.time))" } ?? "Location access is off in Settings"
+        default:
+            guard let f = statusFix else { return "Waiting for GPS…" }
+            let pos = String(format: "%.2f°, %.2f°", f.lat, f.lon)
+            if f.saved { return "Last GPS fix, \(Self.age(f.time)) · \(pos)" }
+            return "GPS ±\(Int(f.accuracy.rounded())) m · \(pos)"
+        }
+    }
+
+    private static func age(_ date: Date) -> String {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .short
+        return f.localizedString(for: date, relativeTo: Date())
+    }
+}

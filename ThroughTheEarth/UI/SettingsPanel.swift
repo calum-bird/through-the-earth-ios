@@ -1,0 +1,120 @@
+import SwiftUI
+import UIKit
+
+/// The only settings: a 16-bar histogram of city sizes and one slider.
+struct SettingsPanel: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.quietGrey)
+                Text("\(SettingsPanel.readout(model.cutoff))+")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                Spacer()
+                Text("\(model.cutoffCount.formatted()) places")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.quietGrey)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+            }
+            .animation(.snappy(duration: 0.18), value: model.cutoff)
+
+            CutoffSlider(model: model)
+        }
+        .padding(16)
+        .frame(maxWidth: 360)
+        .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    /// Two significant figures: 1.0M, 250k, 2.5k.
+    static func readout(_ p: Int) -> String {
+        let x = Double(p)
+        func two(_ v: Double, _ suffix: String) -> String {
+            v >= 10 ? String(format: "%.0f%@", v, suffix) : String(format: "%.1f%@", v, suffix)
+        }
+        if x >= 1_000_000 { return two(x / 1_000_000, "M") }
+        if x >= 1_000 { return two(x / 1_000, "k") }
+        return "\(p)"
+    }
+}
+
+/// Log scale from 10M on the left to 1k on the right, so sliding right adds smaller places.
+/// Bars left of the thumb are blue; bar height is the count raised to the power 0.4.
+private struct CutoffSlider: View {
+    @ObservedObject var model: AppModel
+    @State private var dragT: Double?
+    @State private var haptic = UIImpactFeedbackGenerator(style: .light)
+
+    private let thumb: CGFloat = 24
+    private let histogramHeight: CGFloat = 54
+
+    var body: some View {
+        let t = dragT ?? AppModel.slider(forPopulation: model.cutoff)
+        GeometryReader { geo in
+            let inset = thumb / 2
+            let width = geo.size.width - 2 * inset
+            let heights = model.histogram.map { pow(Double($0), 0.4) }
+            let maxH = max(heights.max() ?? 1, 1)
+            VStack(spacing: 6) {
+                HStack(alignment: .bottom, spacing: 2) {
+                    ForEach(0..<heights.count, id: \.self) { i in
+                        let lit = Double(i) / Double(heights.count) < t - 1e-9
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(lit ? Color.sliderBlue : Color.white.opacity(0.18))
+                            .frame(height: max(2, histogramHeight * heights[i] / maxH))
+                            .animation(.easeOut(duration: 0.2), value: lit)
+                    }
+                }
+                .frame(height: histogramHeight, alignment: .bottom)
+                .padding(.horizontal, inset)
+                .animation(.ui, value: model.histogram)
+
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.18)).frame(height: 4)
+                        .padding(.horizontal, inset)
+                    Capsule().fill(Color.sliderBlue).frame(width: max(0, width * t), height: 4)
+                        .padding(.leading, inset)
+                    Circle()
+                        .fill(.white)
+                        .frame(width: thumb, height: thumb)
+                        .shadow(color: .black.opacity(0.4), radius: 3)
+                        .scaleEffect(dragT == nil ? 1 : 1.15)
+                        .animation(.ui, value: dragT == nil)
+                        .offset(x: width * t)
+                }
+                .frame(height: thumb)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { g in
+                            if dragT == nil { haptic.prepare() }
+                            let nt = min(max((g.location.x - inset) / width, 0), 1)
+                            dragT = nt
+                            let p = AppModel.population(atSlider: nt)
+                            if p != model.cutoff {
+                                model.cutoff = p
+                                // A light tick each time the population cutoff changes.
+                                haptic.impactOccurred(intensity: 0.7)
+                            }
+                        }
+                        .onEnded { _ in dragT = nil }
+                )
+
+                HStack {
+                    Text("10M").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("100k").frame(maxWidth: .infinity, alignment: .center)
+                    Text("1k").frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .font(.system(size: 11))
+                .foregroundStyle(Color.white.opacity(0.45))
+            }
+        }
+        .frame(height: histogramHeight + thumb + 30)
+    }
+}

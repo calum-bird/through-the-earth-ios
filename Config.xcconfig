@@ -1,0 +1,3 @@
+// Signing is kept out of the repo. Put your team in Signing.local.xcconfig (gitignored):
+//   DEVELOPMENT_TEAM = XXXXXXXXXX
+#include? "Signing.local.xcconfig"
