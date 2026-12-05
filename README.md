@@ -16,6 +16,8 @@ open ThroughTheEarth.xcodeproj
 
 The simulator has no camera or motion sensors, so drag to look around.
 
+Xcode Cloud generates the project the same way, in `ci_scripts/ci_post_clone.sh`.
+
 ## Layout
 
 | Folder | What lives there |
