@@ -13,6 +13,7 @@ final class OverlayView: UIView {
     private struct MapLabel {
         var dir: SIMD3<Float>
         var text: NSAttributedString
+        var stroke: NSAttributedString
         var size: CGSize
         var beside: Bool
     }
@@ -63,18 +64,35 @@ final class OverlayView: UIView {
 
     private struct LabelText {
         var name: NSAttributedString
+        var nameStroke: NSAttributedString
         var nameWidth: CGFloat
         var distance: NSAttributedString
+        var distanceStroke: NSAttributedString
         var size: CGFloat
     }
 
-    private static let outline: NSShadow = {
-        let s = NSShadow()
-        s.shadowColor = UIColor.black.withAlphaComponent(0.9)
-        s.shadowBlurRadius = 3
-        s.shadowOffset = .zero
-        return s
-    }()
+    /// The dark outline for a piece of text: the same string, stroked. Drawing this under the filled
+    /// text reads on any camera image and costs a fraction of a blurred shadow.
+    static func stroke(for text: NSAttributedString) -> NSAttributedString {
+        let m = NSMutableAttributedString(attributedString: text)
+        let all = NSRange(location: 0, length: m.length)
+        guard all.length > 0 else { return m }
+        let font = m.attribute(.font, at: 0, effectiveRange: nil) as? UIFont
+        var alpha: CGFloat = 1
+        (m.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor)?.getWhite(nil, alpha: &alpha)
+        m.addAttributes([
+            .strokeColor: UIColor.black.withAlphaComponent(0.8 * alpha),
+            .strokeWidth: 2.6 / (font?.pointSize ?? 14) * 100,   // percent of the font size: about 2.6 pt
+            .foregroundColor: UIColor.clear,
+        ], range: all)
+        return m
+    }
+
+    static func drawOutlined(_ text: NSAttributedString, stroke: NSAttributedString? = nil, at p: CGPoint) {
+        UIGraphicsGetCurrentContext()?.setLineJoin(.round)
+        (stroke ?? OverlayView.stroke(for: text)).draw(at: p)
+        text.draw(at: p)
+    }
 
     private func text(for i: Int, model: AppModel) -> LabelText {
         if let t = texts[i] { return t }
@@ -83,14 +101,13 @@ final class OverlayView: UIView {
         let name = NSAttributedString(string: model.data.names[i], attributes: [
             .font: UIFont.systemFont(ofSize: size, weight: .semibold),
             .foregroundColor: UIColor.white,
-            .shadow: OverlayView.outline,
         ])
         let distance = NSAttributedString(string: model.distanceText(i), attributes: [
             .font: UIFont.systemFont(ofSize: LabelStyle.distanceSize, weight: .medium),
             .foregroundColor: UIColor(white: 0.88, alpha: 1),
-            .shadow: OverlayView.outline,
         ])
-        let t = LabelText(name: name, nameWidth: ceil(name.size().width), distance: distance, size: size)
+        let t = LabelText(name: name, nameStroke: OverlayView.stroke(for: name), nameWidth: ceil(name.size().width),
+                          distance: distance, distanceStroke: OverlayView.stroke(for: distance), size: size)
         if texts.count > 30_000 { texts.removeAll(keepingCapacity: true) }
         texts[i] = t
         return t
@@ -169,10 +186,11 @@ final class OverlayView: UIView {
         let p = l.point
         ctx.saveGState()
         ctx.setAlpha(alpha * fade)
-        ctx.setShadow(offset: .zero, blur: 3, color: UIColor.black.withAlphaComponent(0.6).cgColor)
+        // A thin dark rim instead of a blurred shadow.
+        ctx.setFillColor(UIColor.black.withAlphaComponent(0.45).cgColor)
+        ctx.fillEllipse(in: CGRect(x: p.x - r - 1, y: p.y - r - 1, width: 2 * r + 2, height: 2 * r + 2))
         ctx.setFillColor((color ?? OverlayView.dotColor(model.data.population[l.index])).cgColor)
         ctx.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
-        ctx.setShadow(offset: .zero, blur: 0, color: nil)
         if selected || color != nil {
             ctx.setStrokeColor((color ?? .white).cgColor)
             ctx.setLineWidth(2.5)
@@ -182,21 +200,22 @@ final class OverlayView: UIView {
 
         let t = text(for: l.index, model: model)
         let name: NSAttributedString
+        var nameStroke: NSAttributedString? = t.nameStroke
         if selected || color != nil {
+            nameStroke = nil
             name = NSAttributedString(string: model.data.names[l.index], attributes: [
                 .font: UIFont.systemFont(ofSize: 16, weight: .bold),
                 .foregroundColor: color ?? .white,
-                .shadow: OverlayView.outline,
             ])
         } else {
             name = t.name
         }
         let nameHeight = name.size().height
         // The name's line starts about 11 pt above the dot; the distance follows underneath, ending ~19 pt below.
-        let x = p.x + max(6, r + 4)
+        let x = p.x + (selected || color != nil ? r + 9 : max(6, r + 4))   // clear of the selection ring
         let nameY = p.y - 12
-        name.draw(at: CGPoint(x: x, y: nameY))
-        t.distance.draw(at: CGPoint(x: x, y: nameY + nameHeight - 2))
+        OverlayView.drawOutlined(name, stroke: nameStroke, at: CGPoint(x: x, y: nameY))
+        OverlayView.drawOutlined(t.distance, stroke: t.distanceStroke, at: CGPoint(x: x, y: nameY + nameHeight - 2))
         ctx.restoreGState()
     }
 
@@ -229,10 +248,9 @@ final class OverlayView: UIView {
             let a = NSAttributedString(string: s, attributes: [
                 .font: UIFont.systemFont(ofSize: major ? 16 : 12, weight: major ? .bold : .semibold),
                 .foregroundColor: color,
-                .shadow: OverlayView.outline,
             ])
             let sz = a.size()
-            a.draw(at: CGPoint(x: p.x - sz.width / 2, y: p.y - sz.height - 4))
+            OverlayView.drawOutlined(a, at: CGPoint(x: p.x - sz.width / 2, y: p.y - sz.height - 4))
         }
 
         if let z = cam.project(enu: SIMD3(0, 0, 1)), bounds.insetBy(dx: -10, dy: -10).contains(z) {
@@ -248,16 +266,17 @@ final class OverlayView: UIView {
             switch kind {
             case .country:
                 attrs = [.font: UIFont.systemFont(ofSize: 11, weight: .semibold), .kern: 1.2,
-                         .foregroundColor: UIColor(white: 1, alpha: 0.62 * (1 - 0.4 * far)), .shadow: OverlayView.outline]
+                         .foregroundColor: UIColor(white: 1, alpha: 0.62 * (1 - 0.4 * far))]
             case .ocean:
                 attrs = [.font: UIFont.italicSystemFont(ofSize: 12), .kern: 0.6,
-                         .foregroundColor: UIColor(red: 0.62, green: 0.82, blue: 1, alpha: 0.72 * (1 - 0.4 * far)), .shadow: OverlayView.outline]
+                         .foregroundColor: UIColor(red: 0.62, green: 0.82, blue: 1, alpha: 0.72 * (1 - 0.4 * far))]
             case .pole:
                 attrs = [.font: UIFont.systemFont(ofSize: 11, weight: .semibold),
-                         .foregroundColor: core ? GlobeView.core : UIColor(white: 1, alpha: 0.8), .shadow: OverlayView.outline]
+                         .foregroundColor: core ? GlobeView.core : UIColor(white: 1, alpha: 0.8)]
             }
             let text = NSAttributedString(string: kind == .country ? name.uppercased() : name, attributes: attrs)
-            return MapLabel(dir: SIMD3<Float>(frame.direction(to: unit)), text: text, size: text.size(), beside: kind == .pole)
+            return MapLabel(dir: SIMD3<Float>(frame.direction(to: unit)), text: text, stroke: OverlayView.stroke(for: text),
+                            size: text.size(), beside: kind == .pole)
         }
         var items = model.globe.labels.map { l in
             make(l.name, l.kind, unit: l.unit, far: CGFloat(centralAngle(frame.origin, l.unit) / .pi))
@@ -283,7 +302,7 @@ final class OverlayView: UIView {
             guard fade > 0 else { return }
             ctx.saveGState()
             ctx.setAlpha(CGFloat(fade) * mapLabelAmount)
-            item.text.draw(at: o)
+            OverlayView.drawOutlined(item.text, stroke: item.stroke, at: o)
             ctx.restoreGState()
         }
 
@@ -338,21 +357,23 @@ final class OverlayView: UIView {
         ctx.saveGState()
         ctx.translateBy(x: tip.x, y: tip.y)
         ctx.rotate(by: angle)
-        ctx.setShadow(offset: .zero, blur: 4, color: UIColor.black.withAlphaComponent(0.7).cgColor)
         ctx.setFillColor(cyan.cgColor)
+        ctx.setStrokeColor(UIColor.black.withAlphaComponent(0.7).cgColor)
+        ctx.setLineWidth(1.5)
+        ctx.setLineJoin(.round)
         ctx.move(to: CGPoint(x: 12, y: 0))
         ctx.addLine(to: CGPoint(x: -10, y: -11))
         ctx.addLine(to: CGPoint(x: -5, y: 0))
         ctx.addLine(to: CGPoint(x: -10, y: 11))
         ctx.closePath()
-        ctx.fillPath()
+        ctx.drawPath(using: .fillStroke)
         ctx.restoreGState()
 
         let name = NSAttributedString(string: model.data.names[index], attributes: [
-            .font: UIFont.systemFont(ofSize: 16, weight: .bold), .foregroundColor: cyan, .shadow: OverlayView.outline,
+            .font: UIFont.systemFont(ofSize: 16, weight: .bold), .foregroundColor: cyan,
         ])
         let dist = NSAttributedString(string: model.distanceText(index), attributes: [
-            .font: UIFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: UIColor(white: 0.88, alpha: 1), .shadow: OverlayView.outline,
+            .font: UIFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: UIColor(white: 0.88, alpha: 1),
         ])
         let ns = name.size(), ds = dist.size()
         let w = max(ns.width, ds.width)
@@ -360,8 +381,8 @@ final class OverlayView: UIView {
         var origin = CGPoint(x: tip.x - v.dx * 26 - (v.dx > 0.3 ? w : v.dx < -0.3 ? 0 : w / 2),
                              y: tip.y - v.dy * 26 - (v.dy > 0.3 ? ns.height + ds.height : v.dy < -0.3 ? 0 : (ns.height + ds.height) / 2))
         origin.x = min(max(origin.x, 8), bounds.width - w - 8)
-        name.draw(at: origin)
-        dist.draw(at: CGPoint(x: origin.x, y: origin.y + ns.height - 2))
+        OverlayView.drawOutlined(name, at: origin)
+        OverlayView.drawOutlined(dist, at: CGPoint(x: origin.x, y: origin.y + ns.height - 2))
     }
 }
 

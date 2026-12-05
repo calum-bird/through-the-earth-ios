@@ -68,9 +68,11 @@ final class ViewportView: UIView {
         #endif
 
         let link = CADisplayLink(target: self, selector: #selector(tick))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         link.add(to: .main, forMode: .common)
         self.link = link
+        updateFrameRate()
+        NotificationCenter.default.addObserver(self, selector: #selector(powerChanged), name: .NSProcessInfoPowerStateDidChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(powerChanged), name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
 
         NotificationCenter.default.addObserver(self, selector: #selector(pause), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.willEnterForegroundNotification, object: nil)
@@ -79,6 +81,22 @@ final class ViewportView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     deinit { link?.invalidate() }
+
+    /// 60 fps normally; 30 when the phone is hot or in Low Power Mode.
+    /// (`-perfFrameRate 30` or `60` forces one, for testing and measuring.)
+    private func updateFrameRate() {
+        let info = ProcessInfo.processInfo
+        let forced = UserDefaults.standard.integer(forKey: "perfFrameRate")
+        let slow = forced == 0
+            ? info.isLowPowerModeEnabled || info.thermalState == .serious || info.thermalState == .critical
+            : forced <= 30
+        link?.preferredFrameRateRange = slow ? CAFrameRateRange(minimum: 30, maximum: 30, preferred: 30)
+                                             : CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+    }
+
+    @objc private func powerChanged() {
+        DispatchQueue.main.async { [weak self] in self?.updateFrameRate() }
+    }
 
     @objc private func pause() { link?.isPaused = true; cameraController.stop(); orientation.stop() }
     @objc private func resume() { link?.isPaused = false; cameraController.resume(); orientation.start() }
