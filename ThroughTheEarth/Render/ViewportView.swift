@@ -147,7 +147,7 @@ final class ViewportView: UIView {
         globe.lines = mapLines
         overlay.mapLabelAmount = mapFill
         globe.setGlobe(model.globe, frame: model.localFrame, version: model.geometryVersion)
-        globe.setNeedsDisplay()
+        globe.render()
 
         overlay.camera = cam
         overlay.update()
