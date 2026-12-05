@@ -275,7 +275,7 @@ final class AppModel: ObservableObject {
         return guessRounds.count
     }
 
-    var guessIsLastRound: Bool { guessRounds.count >= difficulty.rounds }
+    var guessIsLastRound: Bool { guessRounds.count >= GuessGame.rounds }
 
     var guessTotal: Int { guessRounds.reduce(0) { $0 + $1.points } }
 
@@ -302,14 +302,7 @@ final class AppModel: ObservableObject {
     /// After a reveal: the next city, or the final score once every round is played.
     func advanceGuessing() {
         guard case .revealed = guess else { return }
-        if !guessIsLastRound {
-            nextGuess()
-        } else if difficulty.guided {
-            // The tutorial has no score to show; it leads straight to picking a real game.
-            guess = .choosing
-        } else {
-            guess = .finished
-        }
+        if guessIsLastRound { guess = .finished } else { nextGuess() }
     }
 
     private func nextGuess() {
@@ -347,6 +340,11 @@ final class AppModel: ObservableObject {
         let result = GuessGame.result(target: target, point: point, data: data)
         guessRounds.append(result)
         guess = .revealed(result)
+    }
+
+    /// From the tutorial's final score: back to the menu to pick a real game.
+    func chooseGuessDifficulty() {
+        guess = .choosing
     }
 
     func endGuessing() {

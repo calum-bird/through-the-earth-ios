@@ -1,8 +1,8 @@
 import Foundation
 import simd
 
-/// How well known the cities in a round are, by population. The tutorial is one well-known city
-/// with an arrow leading to it, to show how aiming works.
+/// How well known the cities in a round are, by population. The tutorial asks for the very largest
+/// and leads to each with an arrow, to show how aiming works.
 enum Difficulty: Int, CaseIterable, Identifiable {
     case tutorial, easy, medium, hard
 
@@ -10,9 +10,6 @@ enum Difficulty: Int, CaseIterable, Identifiable {
 
     /// An arrow shows the way to the city while aiming.
     var guided: Bool { self == .tutorial }
-
-    /// How many cities make a game.
-    var rounds: Int { self == .tutorial ? 1 : GuessGame.rounds }
 
     var title: String {
         switch self {
@@ -35,7 +32,8 @@ enum Difficulty: Int, CaseIterable, Identifiable {
     /// Cities asked for have at least `lowerBound` people and fewer than `upperBound`.
     var population: Range<Int> {
         switch self {
-        case .tutorial, .easy: return 5_000_000..<Int.max
+        case .tutorial: return 10_000_000..<Int.max
+        case .easy: return 5_000_000..<Int.max
         case .medium: return 1_000_000..<5_000_000
         case .hard: return 300_000..<1_000_000
         }

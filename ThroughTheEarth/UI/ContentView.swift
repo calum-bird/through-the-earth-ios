@@ -106,21 +106,28 @@ struct ContentView: View {
             case .revealed(let result):
                 GuessResultCard(model: model, result: result)
                     .transition(.offset(y: 24).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .bottom)))
-                GuessButton(title: !model.guessIsLastRound ? "Next city" : model.difficulty.guided ? "Play a game" : "See score",
-                            systemName: "arrow.right") {
+                GuessButton(title: model.guessIsLastRound ? "See score" : "Next city", systemName: "arrow.right") {
                     withAnimation(.ui) { model.advanceGuessing() }
                 }
                 .transition(.offset(y: 24).combined(with: .opacity))
             case .finished:
                 GuessSummaryCard(model: model)
                     .transition(.offset(y: 24).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .bottom)))
-                HStack(spacing: 12) {
-                    GuessButton(title: "Play again", systemName: "arrow.counterclockwise") {
-                        withAnimation(.ui) { model.startGuessing(model.difficulty) }
+                if model.difficulty.guided {
+                    // A guided score is not one to share; the tutorial leads on to picking a real game.
+                    GuessButton(title: "Play a game", systemName: "arrow.right") {
+                        withAnimation(.ui) { model.chooseGuessDifficulty() }
                     }
-                    GuessShareButton(text: model.guessShareText)
+                    .transition(.offset(y: 24).combined(with: .opacity))
+                } else {
+                    HStack(spacing: 12) {
+                        GuessButton(title: "Play again", systemName: "arrow.counterclockwise") {
+                            withAnimation(.ui) { model.startGuessing(model.difficulty) }
+                        }
+                        GuessShareButton(text: model.guessShareText)
+                    }
+                    .transition(.offset(y: 24).combined(with: .opacity))
                 }
-                .transition(.offset(y: 24).combined(with: .opacity))
             default:
                 if let s = model.selected, s < model.data.count, !model.searchOpen {
                     CityCard(model: model, index: s)

@@ -40,7 +40,7 @@ struct GuessPrompt: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(model.difficulty.guided ? "FIND · TUTORIAL" : "FIND · \(model.guessRoundNumber) OF \(model.difficulty.rounds)")
+            Text("\(model.difficulty.guided ? "TUTORIAL" : "FIND") · \(model.guessRoundNumber) OF \(GuessGame.rounds)")
                 .font(.system(size: 11, weight: .semibold))
                 .kerning(1.2)
                 .foregroundStyle(Color.quietGrey)
