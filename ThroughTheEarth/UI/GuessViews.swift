@@ -91,16 +91,20 @@ struct GuessButton: View {
 }
 
 /// Bottom of the screen while aiming.
+///
+/// Whether the aim is below the horizon is handed in by the parent rather than observed here: a button
+/// that is still sliding in can miss the first update, and then shows the hint until the aim crosses again.
 struct LockInButton: View {
-    @ObservedObject var model: AppModel
+    var belowHorizon: Bool
+    var action: () -> Void
     @State private var haptic = UINotificationFeedbackGenerator()
 
     var body: some View {
-        GuessButton(title: model.aimBelowHorizon ? "Lock in" : "Aim below the horizon",
-                    systemName: model.aimBelowHorizon ? "scope" : "arrow.down",
-                    enabled: model.aimBelowHorizon) {
+        GuessButton(title: belowHorizon ? "Lock in" : "Aim below the horizon",
+                    systemName: belowHorizon ? "scope" : "arrow.down",
+                    enabled: belowHorizon) {
             haptic.notificationOccurred(.success)
-            withAnimation(.ui) { model.lockIn() }
+            action()
         }
         .onAppear { haptic.prepare() }
     }

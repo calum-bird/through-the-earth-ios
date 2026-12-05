@@ -63,6 +63,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var aimBelowHorizon = false
     private var difficulty = Difficulty.medium
     private var aimTrace = AimTrace()
+    /// The latest line of sight, kept outside rounds too so a round starts knowing where the phone points.
+    private var lastAim: SIMD3<Float>?
     private var askedTargets = Set<Int>()
 
     let usesMiles: Bool
@@ -282,12 +284,13 @@ final class AppModel: ObservableObject {
         focused = nil
         selected = nil
         aimTrace.clear()
-        aimBelowHorizon = false
+        aimBelowHorizon = lastAim.map { $0.z < -GuessGame.minDip } ?? false
         guess = .aiming(target: target)
     }
 
     /// Called every frame with the direction the centre of the screen looks along, in east/north/up.
     func noteAim(_ aim: SIMD3<Float>, at time: CFTimeInterval) {
+        lastAim = aim
         guard case .aiming = guess else { return }
         aimTrace.add(aim, at: time)
         // A little hysteresis so the button does not flicker with the phone held on the horizon.

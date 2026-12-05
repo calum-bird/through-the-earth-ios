@@ -91,7 +91,7 @@ struct ContentView: View {
         VStack(alignment: .trailing, spacing: 12) {
             switch model.guess {
             case .aiming:
-                LockInButton(model: model)
+                LockInButton(belowHorizon: model.aimBelowHorizon) { withAnimation(.ui) { model.lockIn() } }
                     .transition(.offset(y: 24).combined(with: .opacity))
             case .revealed(let result):
                 GuessResultCard(model: model, result: result)
