@@ -1,4 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#c026d3"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">CH</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs>
+<radialGradient id="v1-bg" cx="50%" cy="48%" r="74%"><stop offset="0%" stop-color="#0f1e36"/><stop offset="100%" stop-color="#050b14"/></radialGradient>
+<radialGradient id="v1-ocean" cx="30%" cy="32%" r="75%"><stop offset="0%" stop-color="#2c73e0"/><stop offset="62%" stop-color="#174494"/><stop offset="100%" stop-color="#0c2454"/></radialGradient>
+<linearGradient id="v1-land" x1="15%" y1="15%" x2="85%" y2="85%"><stop offset="0%" stop-color="#9be15d"/><stop offset="100%" stop-color="#35ba7a"/></linearGradient>
+<radialGradient id="v1-void" cx="58%" cy="54%" r="65%"><stop offset="0%" stop-color="#0e2542"/><stop offset="100%" stop-color="#050d1a"/></radialGradient>
+<radialGradient id="v1-glow"><stop offset="0%" stop-color="#ff5a5f" stop-opacity="0.94"/><stop offset="50%" stop-color="#ff5a5f" stop-opacity="0.3"/><stop offset="100%" stop-color="#ff5a5f" stop-opacity="0"/></radialGradient>
+<clipPath id="v1-clip"><circle cx="60" cy="60" r="42"/></clipPath>
+<clipPath id="v1-left"><polygon points="-40,-40 100.00000000000001,-40 19.999999999999996,160 -40,160"/></clipPath>
+<clipPath id="v1-right"><polygon points="100.00000000000001,-40 160,-40 160,160 19.999999999999996,160"/></clipPath></defs>
+<rect width="120" height="120" fill="url(#v1-bg)"/>
+<g clip-path="url(#v1-left)"><circle cx="60" cy="60" r="42" fill="url(#v1-ocean)"/><g clip-path="url(#v1-clip)"><g transform="translate(-4.615384615384613 -4.615384615384613) scale(1.0769230769230769)" fill="url(#v1-land)"><path d="M 38 18 C 52 17, 68 22, 74 30 C 68 37, 56 36, 48 33 C 42 30, 35 23, 38 18 Z"/><path d="M 20 40 C 31 35, 48 37, 54 45 C 57 51, 49 57, 44 61 C 51 67, 54 78, 46 88 C 39 95, 29 92, 24 81 C 21 72, 26 62, 28 56 C 24 51, 18 45, 20 40 Z"/></g></g>
+<circle cx="60" cy="60" r="42" fill="none" stroke="#74c0fc" stroke-width="3.4" opacity="0.8"/></g>
+<g clip-path="url(#v1-right)"><circle cx="60" cy="60" r="42" fill="url(#v1-void)"/><g clip-path="url(#v1-clip)" fill="none" stroke="#74c0fc" stroke-linecap="round"><path d="M 18 60 A 42 14.0 0 0 0 102 60" stroke-width="3" opacity="0.7"/><path d="M 60 18 A 19.32 42 0 0 1 60 102" stroke-width="3" opacity="0.7"/></g>
+<g clip-path="url(#v1-clip)"><circle cx="79" cy="56" r="19.5" fill="url(#v1-glow)"/><circle cx="79" cy="56" r="12.025" fill="none" stroke="#ff5a5f" stroke-width="2.4" opacity="0.72"/><circle cx="79" cy="56" r="6.5" fill="#ff5a5f"/></g><circle cx="60" cy="60" r="42" fill="none" stroke="#00e5ff" stroke-width="3.4" opacity="0.85"/></g><line x1="78.4" y1="14" x2="41.6" y2="106" stroke="#00e5ff" stroke-width="10.08" stroke-linecap="round" opacity="0.24"/><line x1="78.4" y1="14" x2="41.6" y2="106" stroke="#00e5ff" stroke-width="3.6" stroke-linecap="round"/></svg>
