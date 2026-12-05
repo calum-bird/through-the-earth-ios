@@ -56,7 +56,6 @@ final class OverlayView: UIView {
     private let arrow = CALayer()
     private let focusText = CALayer()
     private var focusTextIndex: Int?
-    private var focusNameHeight: CGFloat = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -516,12 +515,5 @@ final class OverlayView: UIView {
         focusText.isHidden = false
         place(focusText, CGPoint(x: origin.x - 3, y: origin.y - 3))
         return nil
-    }
-}
-
-extension UIColor {
-    convenience init(hex: UInt32, alpha: CGFloat = 1) {
-        self.init(red: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
-                  blue: CGFloat(hex & 0xff) / 255, alpha: alpha)
     }
 }
