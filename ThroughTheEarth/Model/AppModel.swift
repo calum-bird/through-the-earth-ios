@@ -244,10 +244,11 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The one city the overlay singles out: the revealed target, or the city in focus mode.
+    /// The one city the overlay singles out: the revealed target, the tutorial's target while aiming,
+    /// or the city in focus mode.
     var shownFocus: Int? {
         switch guess {
-        case .aiming: return nil
+        case .aiming(let target): return difficulty.guided ? target : nil
         case .revealed(let result): return result.target
         default: return focused
         }
@@ -274,7 +275,7 @@ final class AppModel: ObservableObject {
         return guessRounds.count
     }
 
-    var guessIsLastRound: Bool { guessRounds.count >= GuessGame.rounds }
+    var guessIsLastRound: Bool { guessRounds.count >= difficulty.rounds }
 
     var guessTotal: Int { guessRounds.reduce(0) { $0 + $1.points } }
 
@@ -301,7 +302,14 @@ final class AppModel: ObservableObject {
     /// After a reveal: the next city, or the final score once every round is played.
     func advanceGuessing() {
         guard case .revealed = guess else { return }
-        if guessIsLastRound { guess = .finished } else { nextGuess() }
+        if !guessIsLastRound {
+            nextGuess()
+        } else if difficulty.guided {
+            // The tutorial has no score to show; it leads straight to picking a real game.
+            guess = .choosing
+        } else {
+            guess = .finished
+        }
     }
 
     private func nextGuess() {
@@ -390,7 +398,7 @@ final class AppModel: ObservableObject {
                     toggleGuessMenu()
                 }
                 if d.bool(forKey: "demoGuessFinish") {
-                    while guess != .finished {
+                    while guess != .finished && guess != .choosing {
                         try? await Task.sleep(nanoseconds: 300_000_000)
                         lockIn()
                         advanceGuessing()

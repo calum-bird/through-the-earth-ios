@@ -97,12 +97,17 @@ struct ContentView: View {
         VStack(alignment: .trailing, spacing: 12) {
             switch model.guess {
             case .aiming:
+                if model.difficulty.guided {
+                    GuessHint(text: "Follow the arrow until the city is under the crosshair")
+                        .transition(.opacity)
+                }
                 LockInButton(belowHorizon: model.aimBelowHorizon) { withAnimation(.ui) { model.lockIn() } }
                     .transition(.offset(y: 24).combined(with: .opacity))
             case .revealed(let result):
                 GuessResultCard(model: model, result: result)
                     .transition(.offset(y: 24).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .bottom)))
-                GuessButton(title: model.guessIsLastRound ? "See score" : "Next city", systemName: "arrow.right") {
+                GuessButton(title: !model.guessIsLastRound ? "Next city" : model.difficulty.guided ? "Play a game" : "See score",
+                            systemName: "arrow.right") {
                     withAnimation(.ui) { model.advanceGuessing() }
                 }
                 .transition(.offset(y: 24).combined(with: .opacity))
