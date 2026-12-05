@@ -26,6 +26,8 @@ struct SettingsPanel: View {
             .animation(.snappy(duration: 0.18), value: model.cutoff)
 
             CutoffSlider(model: model)
+
+            Credits()
         }
         .padding(16)
         .frame(maxWidth: 360)
@@ -44,11 +46,47 @@ struct SettingsPanel: View {
     }
 }
 
+/// Data credits, folded away until asked for.
+private struct Credits: View {
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.ui) { open.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Credits")
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                    Spacer()
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(Color.white.opacity(0.45))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if open {
+                Text("Places from [GeoNames](https://www.geonames.org/), CC BY 4.0.\nMap from [Natural Earth](https://www.naturalearthdata.com/), public domain.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.quietGrey)
+                    .tint(Color.sliderBlue)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.top, 2)
+    }
+}
+
 /// Log scale from 10M on the left to 1k on the right, so sliding right adds smaller places.
 /// Bars left of the thumb are blue; bar height is the count raised to the power 0.4.
 private struct CutoffSlider: View {
     @ObservedObject var model: AppModel
     @State private var dragT: Double?
+    @State private var notch: Int?
     @State private var haptic = UIImpactFeedbackGenerator(style: .light)
 
     private let thumb: CGFloat = 24
@@ -97,13 +135,13 @@ private struct CutoffSlider: View {
                             let nt = min(max((g.location.x - inset) / width, 0), 1)
                             dragT = nt
                             let p = AppModel.population(atSlider: nt)
-                            if p != model.cutoff {
-                                model.cutoff = p
-                                // A light tick each time the population cutoff changes.
-                                haptic.impactOccurred(intensity: 0.7)
-                            }
+                            if p != model.cutoff { model.cutoff = p }
+                            // One light bump each time the thumb crosses into another histogram bar.
+                            let n = min(Int(nt * Double(heights.count)), heights.count - 1)
+                            if let last = notch, last != n { haptic.impactOccurred(intensity: 0.7) }
+                            notch = n
                         }
-                        .onEnded { _ in dragT = nil }
+                        .onEnded { _ in dragT = nil; notch = nil }
                 )
 
                 HStack {

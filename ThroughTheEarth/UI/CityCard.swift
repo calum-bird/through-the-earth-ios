@@ -32,7 +32,6 @@ struct CityCard: View {
                     .padding(.vertical, 12)
                     .fixedSize()
                     .presentationCompactAdaptation(.popover)
-                    .presentationBackground(Color(hex: 0x0b0e12, opacity: 0.92))
                     .preferredColorScheme(.dark)
                 }
 
