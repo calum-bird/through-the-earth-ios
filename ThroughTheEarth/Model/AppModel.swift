@@ -278,6 +278,19 @@ final class AppModel: ObservableObject {
 
     var guessTotal: Int { guessRounds.reduce(0) { $0 + $1.points } }
 
+    /// What the share sheet sends: the total, each city with its miss, and a link to the app.
+    var guessShareText: String {
+        var lines = ["I scored \(guessTotal)/\(GuessGame.rounds * GuessGame.maxPoints) pointing at cities straight through the Earth (\(difficulty.title.lowercased()))."]
+        lines.append("")
+        for round in guessRounds where round.target < data.count {
+            let miss = distanceParts(km: round.missKm)
+            lines.append("\(flagEmoji(data.country[round.target])) \(data.names[round.target]): \(miss.number) \(miss.unit) off, \(round.points) pts")
+        }
+        lines.append("")
+        lines.append(GuessGame.shareURL)
+        return lines.joined(separator: "\n")
+    }
+
     /// A game is `GuessGame.rounds` cities at one difficulty.
     func startGuessing(_ difficulty: Difficulty) {
         self.difficulty = difficulty

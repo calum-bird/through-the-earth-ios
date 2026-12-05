@@ -65,6 +65,9 @@ enum GuessGame {
     /// "You pointed near X" names the nearest city of at least this size.
     static let landmarkPopulation = 100_000
 
+    /// Where a shared score sends people. The app has no App Store page yet, so this is its home on GitHub.
+    static let shareURL = "https://github.com/calum-bird/through-the-earth-ios"
+
     static let rounds = 5
     static let maxPoints = 100
     /// A miss this small scores full marks: about what the compass and a steady hand allow.

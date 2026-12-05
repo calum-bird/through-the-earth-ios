@@ -161,11 +161,7 @@ struct GuessSummaryCard: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("\(model.difficulty.title.uppercased()) · FINAL SCORE")
-                .font(.system(size: 11, weight: .semibold))
-                .kerning(1.2)
-                .foregroundStyle(Color.quietGrey)
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(model.guessTotal)")
                     .font(.system(size: 44, weight: .bold))
@@ -184,7 +180,7 @@ struct GuessSummaryCard: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 14)
+        .padding(.top, 10)
         .padding(.bottom, 6)
         .cardSurface()
     }
@@ -208,5 +204,23 @@ struct GuessSummaryCard: View {
         }
         .monospacedDigit()
         .frame(height: 38)
+    }
+}
+
+/// The system share sheet with the final score and a link to the app, as a round button beside "Play again".
+struct GuessShareButton: View {
+    var text: String
+
+    var body: some View {
+        ShareLink(item: text) {
+            Image(systemName: "square.and.arrow.up")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+                .offset(y: -1)
+                .frame(width: 52, height: 52)
+                .glass(Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
     }
 }

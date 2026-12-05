@@ -109,8 +109,11 @@ struct ContentView: View {
             case .finished:
                 GuessSummaryCard(model: model)
                     .transition(.offset(y: 24).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .bottom)))
-                GuessButton(title: "Play again", systemName: "arrow.counterclockwise") {
-                    withAnimation(.ui) { model.startGuessing(model.difficulty) }
+                HStack(spacing: 12) {
+                    GuessButton(title: "Play again", systemName: "arrow.counterclockwise") {
+                        withAnimation(.ui) { model.startGuessing(model.difficulty) }
+                    }
+                    GuessShareButton(text: model.guessShareText)
                 }
                 .transition(.offset(y: 24).combined(with: .opacity))
             default:
