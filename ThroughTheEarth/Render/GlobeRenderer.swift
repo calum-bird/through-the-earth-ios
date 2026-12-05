@@ -22,7 +22,8 @@ final class GlobeView: UIView {
         backgroundColor = .clear
         isUserInteractionEnabled = false
         contentMode = .redraw
-        layer.contentsScale = min(UIScreen.main.scale, 2)
+        // The map is soft shapes and thin lines; 1.5x is hard to tell from 2x and paints 44% fewer pixels.
+        layer.contentsScale = min(UIScreen.main.scale, 1.5)
     }
 
     required init?(coder: NSCoder) { fatalError() }

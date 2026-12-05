@@ -25,8 +25,10 @@ final class OrientationSource {
     private let spinRate = UserDefaults.standard.double(forKey: "perfSpin") * .pi / 180
     private let spinStart = CACurrentMediaTime()
 
-    /// Low-pass factor per frame, to remove hand tremor.
+    /// Low-pass factor per 60 Hz frame, to remove hand tremor. Scaled by the real frame time,
+    /// so the feel is the same at 30 fps.
     static let smoothing: Float = 0.3
+    private var lastTime: CFTimeInterval = 0
 
     func start() {
         guard motion.isDeviceMotionAvailable else { usesMotion = false; return }
@@ -62,7 +64,10 @@ final class OrientationSource {
         guard fromSensors, let s = smoothed else { smoothed = q; return target }
         // Keep to the short way round.
         let qq = simd_dot(s.vector, q.vector) < 0 ? simd_quatf(vector: -q.vector) : q
-        smoothed = simd_normalize(simd_slerp(s, qq, OrientationSource.smoothing))
+        let now = CACurrentMediaTime()
+        let frames = Float(min(max(now - lastTime, 1.0 / 120), 0.1) * 60)
+        lastTime = now
+        smoothed = simd_normalize(simd_slerp(s, qq, 1 - pow(1 - OrientationSource.smoothing, frames)))
         return simd_float3x3(smoothed!)
     }
 
