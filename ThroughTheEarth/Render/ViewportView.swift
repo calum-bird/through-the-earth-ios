@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
+import simd
 
-/// Camera feed, the map layer, and the overlay, redrawn every frame.
+/// Camera feed, the map layer, and the overlay. Redrawn only when something on screen would change.
 final class ViewportView: UIView {
     let model: AppModel
     private let orientation = OrientationSource()
@@ -14,6 +15,29 @@ final class ViewportView: UIView {
     private var mapFill: CGFloat = 0
     private var mapLines: CGFloat = 0
     private var lastTick: CFTimeInterval = 0
+
+    // Stillness: while the phone holds within `stillAngle` of where it settled, nothing is redrawn.
+    // That keeps a steady phone's labels perfectly still and costs almost no CPU.
+    private static let stillAngle: Float = 0.0012      // radians, about 1.4 pt on screen
+    private static let settleTime: CFTimeInterval = 0.3
+    private var anchor: simd_quatf?
+    private var shown: simd_quatf?
+    private var movingUntil: CFTimeInterval = 0
+    private var catchUpFrames = 0
+    private var lastDrawn: DrawnState?
+
+    /// Everything besides orientation that changes what is on screen.
+    private struct DrawnState: Equatable {
+        var mapMode: MapMode
+        var geometryVersion: Int
+        var cutoffCount: Int
+        var selected: Int?
+        var focused: Int?
+        var size: CGSize
+        var focal: Float
+        var mapFill: CGFloat
+        var mapLines: CGFloat
+    }
     private var optics = (imageSize: CameraController.fallbackImage, fovDegrees: CameraController.fallbackFOV)
 
     init(model: AppModel) {
@@ -63,10 +87,26 @@ final class ViewportView: UIView {
         guard bounds.width > 0 else { return }
         if let link { PerfMonitor.shared.frame(link) }
         let focal = ViewCamera.focalLength(viewSize: bounds.size, imageSize: optics.imageSize, fovDegrees: optics.fovDegrees)
-        let cam = ViewCamera(enuToDevice: orientation.current(), size: bounds.size, focal: focal)
+        let now = CACurrentMediaTime()
+
+        // Follow the phone while it moves; hold the last drawn orientation once it settles.
+        let target = simd_quatf(orientation.current())
+        if anchor.map({ ViewportView.angle($0, target) > ViewportView.stillAngle }) ?? true {
+            if now >= movingUntil { catchUpFrames = 4 }   // waking from a hold: ease in, don't hop
+            anchor = target
+            movingUntil = now + ViewportView.settleTime
+        }
+        let following = now < movingUntil
+        if following || shown == nil {
+            if catchUpFrames > 0, let s = shown {
+                shown = simd_slerp(s, target, 0.5)
+                catchUpFrames -= 1
+            } else {
+                shown = target
+            }
+        }
 
         // Crossfade between map modes instead of switching.
-        let now = CACurrentMediaTime()
         let k = CGFloat(1 - exp(-min(max(now - lastTick, 0), 0.1) * 11))
         lastTick = now
         func ease(_ v: CGFloat, to target: CGFloat) -> CGFloat {
@@ -76,6 +116,14 @@ final class ViewportView: UIView {
         mapFill = ease(mapFill, to: model.mapMode == .full ? 1 : 0)
         mapLines = ease(mapLines, to: model.mapMode == .none ? 0 : 1)
 
+        let state = DrawnState(mapMode: model.mapMode, geometryVersion: model.geometryVersion, cutoffCount: model.cutoffCount,
+                               selected: model.selected, focused: model.focused, size: bounds.size, focal: focal,
+                               mapFill: mapFill, mapLines: mapLines)
+        guard following || state != lastDrawn || overlay.isAnimating else { return }
+        lastDrawn = state
+        PerfMonitor.shared.redraws += 1
+
+        let cam = ViewCamera(enuToDevice: simd_float3x3(shown ?? target), size: bounds.size, focal: focal)
         globe.camera = cam
         globe.fill = mapFill
         globe.lines = mapLines
@@ -85,6 +133,10 @@ final class ViewportView: UIView {
 
         overlay.camera = cam
         overlay.setNeedsDisplay()
+    }
+
+    private static func angle(_ a: simd_quatf, _ b: simd_quatf) -> Float {
+        2 * acos(min(1, abs(simd_dot(a.vector, b.vector))))
     }
 
     @objc private func tapped(_ g: UITapGestureRecognizer) {

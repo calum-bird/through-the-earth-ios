@@ -1,4 +1,5 @@
 import CoreMotion
+import QuartzCore
 import simd
 
 /// Which way the phone points, as a rotation from east/north/up into the phone's frame.
@@ -18,6 +19,11 @@ final class OrientationSource {
     /// Votes on whether `rotationMatrix` maps reference to device (positive) or device to reference (negative),
     /// settled by comparing against measured gravity.
     private var conventionVotes = 0
+
+    /// Measuring aid: `-perfSpin <degrees per second>` turns the view steadily about the vertical,
+    /// so performance in motion can be measured with the phone lying on a desk.
+    private let spinRate = UserDefaults.standard.double(forKey: "perfSpin") * .pi / 180
+    private let spinStart = CACurrentMediaTime()
 
     /// Low-pass factor per frame, to remove hand tremor.
     static let smoothing: Float = 0.3
@@ -40,21 +46,23 @@ final class OrientationSource {
 
     /// Current rotation from east/north/up into the phone frame, smoothed.
     func current() -> simd_float3x3 {
-        let target: simd_float3x3
+        var target: simd_float3x3
+        var fromSensors = false
         if usesMotion, let dm = motion.deviceMotion {
             target = OrientationSource.enuToDevice(dm, votes: &conventionVotes)
+            fromSensors = true
         } else {
             target = ViewCamera.lookMatrix(yaw: yaw, pitch: pitch)
-            if !usesMotion { smoothed = simd_quatf(target); return target }
+        }
+        if spinRate != 0 {
+            let turn = simd_quatf(angle: Float((CACurrentMediaTime() - spinStart) * spinRate), axis: SIMD3(0, 0, 1))
+            target = target * simd_float3x3(turn)
         }
         let q = simd_quatf(target)
-        if let s = smoothed {
-            // Keep to the short way round.
-            let qq = simd_dot(s.vector, q.vector) < 0 ? simd_quatf(vector: -q.vector) : q
-            smoothed = simd_normalize(simd_slerp(s, qq, OrientationSource.smoothing))
-        } else {
-            smoothed = q
-        }
+        guard fromSensors, let s = smoothed else { smoothed = q; return target }
+        // Keep to the short way round.
+        let qq = simd_dot(s.vector, q.vector) < 0 ? simd_quatf(vector: -q.vector) : q
+        smoothed = simd_normalize(simd_slerp(s, qq, OrientationSource.smoothing))
         return simd_float3x3(smoothed!)
     }
 
