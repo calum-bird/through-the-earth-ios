@@ -46,7 +46,7 @@ struct GuessPrompt: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("FIND")
+            Text("FIND · \(model.guessRoundNumber) OF \(GuessGame.rounds)")
                 .font(.system(size: 11, weight: .semibold))
                 .kerning(1.2)
                 .foregroundStyle(Color.quietGrey)
@@ -126,7 +126,11 @@ struct GuessResultCard: View {
                 Text("\(miss.unit) off")
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(Color.quietGrey)
-                Spacer(minLength: 0)
+                Spacer(minLength: 8)
+                Text("+\(result.points)")
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(Color.focusCyan)
+                    .monospacedDigit()
             }
             if let pointedAt {
                 Text(pointedAt)
@@ -149,5 +153,60 @@ struct GuessResultCard: View {
         if result.nearestKm < 100 { return "You pointed at \(place)." }
         let d = model.distanceParts(km: result.nearestKm)
         return "You pointed \(d.number) \(d.unit) from \(place)."
+    }
+}
+
+/// The end of a game: the total, and each city with how far off the guess was and what it scored.
+struct GuessSummaryCard: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(model.difficulty.title.uppercased()) · FINAL SCORE")
+                .font(.system(size: 11, weight: .semibold))
+                .kerning(1.2)
+                .foregroundStyle(Color.quietGrey)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(model.guessTotal)")
+                    .font(.system(size: 44, weight: .bold))
+                    .foregroundStyle(.white)
+                Text("/ \(GuessGame.rounds * GuessGame.maxPoints)")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(Color.quietGrey)
+            }
+            .monospacedDigit()
+
+            VStack(spacing: 0) {
+                ForEach(Array(model.guessRounds.enumerated()), id: \.offset) { _, round in
+                    Divider().overlay(Color.white.opacity(0.08))
+                    row(round)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 6)
+        .cardSurface()
+    }
+
+    private func row(_ round: GuessResult) -> some View {
+        let miss = model.distanceParts(km: round.missKm)
+        return HStack(spacing: 8) {
+            Text(flagEmoji(model.data.country[round.target])).font(.system(size: 17))
+            Text(model.data.names[round.target])
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text("\(miss.number) \(miss.unit)")
+                .font(.system(size: 14))
+                .foregroundStyle(Color.quietGrey)
+            Text("\(round.points)")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.focusCyan)
+                .frame(minWidth: 30, alignment: .trailing)
+        }
+        .monospacedDigit()
+        .frame(height: 38)
     }
 }

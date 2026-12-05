@@ -61,7 +61,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var guess: GuessState?
     /// While aiming: whether the centre of the screen looks into the ground, so a guess can be locked in.
     @Published private(set) var aimBelowHorizon = false
-    private var difficulty = Difficulty.medium
+    /// The rounds played so far in this game, oldest first.
+    @Published private(set) var guessRounds: [GuessResult] = []
+    private(set) var difficulty = Difficulty.medium
     private var aimTrace = AimTrace()
     /// The latest line of sight, kept outside rounds too so a round starts knowing where the phone points.
     private var lastAim: SIMD3<Float>?
@@ -266,12 +268,30 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Which round is on screen, counting from 1.
+    var guessRoundNumber: Int {
+        if case .aiming = guess { return guessRounds.count + 1 }
+        return guessRounds.count
+    }
+
+    var guessIsLastRound: Bool { guessRounds.count >= GuessGame.rounds }
+
+    var guessTotal: Int { guessRounds.reduce(0) { $0 + $1.points } }
+
+    /// A game is `GuessGame.rounds` cities at one difficulty.
     func startGuessing(_ difficulty: Difficulty) {
         self.difficulty = difficulty
+        guessRounds = []
         nextGuess()
     }
 
-    func nextGuess() {
+    /// After a reveal: the next city, or the final score once every round is played.
+    func advanceGuessing() {
+        guard case .revealed = guess else { return }
+        if guessIsLastRound { guess = .finished } else { nextGuess() }
+    }
+
+    private func nextGuess() {
         var rng = SystemRandomNumberGenerator()
         guard canPlay, let target = GuessGame.pickTarget(data: data, distanceKm: distanceKm, difficulty: difficulty,
                                                          excluding: askedTargets, using: &rng) else {
@@ -303,7 +323,9 @@ final class AppModel: ObservableObject {
         guard case .aiming(let target) = guess, let frame = localFrame, target < data.count else { return }
         let aims = [aimTrace.aim(before: CACurrentMediaTime()), aimTrace.latest].compactMap { $0 }
         guard let point = aims.lazy.compactMap({ GuessGame.exitPoint(frame: frame, aim: $0) }).first else { return }
-        guess = .revealed(GuessGame.result(target: target, point: point, data: data))
+        let result = GuessGame.result(target: target, point: point, data: data)
+        guessRounds.append(result)
+        guess = .revealed(result)
     }
 
     func endGuessing() {
@@ -335,7 +357,8 @@ final class AppModel: ObservableObject {
     #if DEBUG
     /// Debug builds only: open a UI state from launch arguments, for screenshots without touch input.
     /// `-demoSelect Tokyo`, `-demoFocus Paris`, `-demoSearch paris`, `-demoSettings 1`,
-    /// `-demoGuess menu|easy|medium|hard`, and `-demoGuessReveal 1` to lock the guess in after a moment.
+    /// `-demoGuess menu|easy|medium|hard`, `-demoGuessReveal 1` to lock the guess in after a moment,
+    /// and `-demoGuessFinish 1` to play every round the same way and show the final score.
     private func applyDemoState() {
         let d = UserDefaults.standard
         func find(_ name: String) -> Int? { searcher?.search(name, limit: 1).first }
@@ -352,6 +375,13 @@ final class AppModel: ObservableObject {
                     startGuessing(level)
                 } else {
                     toggleGuessMenu()
+                }
+                if d.bool(forKey: "demoGuessFinish") {
+                    while guess != .finished {
+                        try? await Task.sleep(nanoseconds: 300_000_000)
+                        lockIn()
+                        advanceGuessing()
+                    }
                 }
                 guard d.bool(forKey: "demoGuessReveal") else { return }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
