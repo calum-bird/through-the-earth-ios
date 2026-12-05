@@ -150,7 +150,7 @@ final class ViewportView: UIView {
         globe.setNeedsDisplay()
 
         overlay.camera = cam
-        overlay.setNeedsDisplay()
+        overlay.update()
     }
 
     private static func angle(_ a: simd_quatf, _ b: simd_quatf) -> Float {
