@@ -22,6 +22,30 @@ enum SkyBody: Int, CaseIterable {
     var isPlanet: Bool { self != .sun && self != .moon }
 }
 
+/// The groups of things in the sky that settings can switch on and off.
+enum SkyLayer: String, CaseIterable {
+    case sun, moon, planets, stars
+
+    var title: String {
+        switch self {
+        case .sun: return "Sun"
+        case .moon: return "Moon"
+        case .planets: return "Planets"
+        case .stars: return "Stars and constellations"
+        }
+    }
+
+    /// Whether a layer is drawn. Until the user chooses, the Sun always is, and the rest only at night,
+    /// when they can be seen; once the user has switched a layer on or off, that choice stands.
+    func isShown(choice: Bool?, night: Bool) -> Bool {
+        choice ?? (self == .sun || night)
+    }
+}
+
+extension SkyBody {
+    var layer: SkyLayer { self == .sun ? .sun : self == .moon ? .moon : .planets }
+}
+
 /// Where the sky's bodies are, to about a tenth of a degree: a fifth of the Moon's width, and far
 /// finer than a phone's compass. Checked against JPL Horizons for 2019, 2026 and 2031.
 ///
@@ -89,6 +113,12 @@ enum Sky {
     /// The Moon is close enough that where you stand shifts it by up to a degree; this allows for that.
     static func direction(of body: SkyBody, at date: Date, frame: LocalFrame) -> SIMD3<Double> {
         simd_normalize(frame.direction(to: position(of: body, at: date)))
+    }
+
+    /// Night runs from sunset to sunrise: the Sun's upper edge below a level horizon, allowing for the
+    /// half degree by which the air lifts it. That puts its centre 0.833° down.
+    static func isNight(sun direction: SIMD3<Double>) -> Bool {
+        direction.z < -sin(radians(0.833))
     }
 
     /// How much of the Moon's face is lit, from 0 (new) to 1 (full).

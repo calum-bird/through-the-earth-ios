@@ -29,12 +29,13 @@ struct SettingsPanel: View {
             CutoffSlider(model: model)
 
             VStack(spacing: 0) {
-                Divider().overlay(Color.white.opacity(0.08))
-                SkySwitch(title: "Sun and Moon", systemName: "sun.max.fill", isOn: $model.showsSunAndMoon)
-                Divider().overlay(Color.white.opacity(0.08))
-                SkySwitch(title: "Planets", systemName: "circle.circle.fill", isOn: $model.showsPlanets)
-                Divider().overlay(Color.white.opacity(0.08))
-                SkySwitch(title: "Stars and constellations", systemName: "sparkles", isOn: $model.showsStars)
+                ForEach(SkyLayer.allCases, id: \.self) { layer in
+                    Divider().overlay(Color.white.opacity(0.08))
+                    // Until it is touched, a switch shows its default, which for all but the Sun follows
+                    // night and day. Touching it saves the choice.
+                    SkySwitch(title: layer.title, systemName: SettingsPanel.symbol(layer),
+                              isOn: Binding(get: { model.shows(layer) }, set: { model.setShows(layer, $0) }))
+                }
                 Divider().overlay(Color.white.opacity(0.08))
             }
 
@@ -43,6 +44,15 @@ struct SettingsPanel: View {
         .padding(16)
         .frame(maxWidth: 360)
         .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private static func symbol(_ layer: SkyLayer) -> String {
+        switch layer {
+        case .sun: return "sun.max.fill"
+        case .moon: return "moon.fill"
+        case .planets: return "circle.circle.fill"
+        case .stars: return "sparkles"
+        }
     }
 
     /// Two significant figures: 1.0M, 250k, 2.5k.
@@ -76,7 +86,7 @@ private struct SkySwitch: View {
             }
         }
         .tint(Color.sliderBlue)
-        .frame(height: 44)
+        .frame(height: 40)
     }
 }
 

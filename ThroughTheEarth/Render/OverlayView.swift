@@ -699,7 +699,7 @@ final class OverlayView: UIView {
         var seen = Set<SkyBody>()
         // During a round the screen is bare but for the crosshair.
         let marks = model.hidesCities ? [] : model.sky
-        let sun = model.sky.first { $0.body == .sun }?.direction
+        let sun = model.sunDirection
         for (body, direction) in marks {
             guard let p = cam.project(enu: direction), bounds.insetBy(dx: -30, dy: -30).contains(p) else { continue }
             seen.insert(body)

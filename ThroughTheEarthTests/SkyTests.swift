@@ -51,6 +51,28 @@ final class SkyTests: XCTestCase {
         }
     }
 
+    func testOnlyTheSunShowsByDayUntilTheUserChooses() {
+        for layer in SkyLayer.allCases {
+            XCTAssertEqual(layer.isShown(choice: nil, night: false), layer == .sun)
+            XCTAssertTrue(layer.isShown(choice: nil, night: true))
+            // A choice stands whatever the hour.
+            for night in [false, true] {
+                XCTAssertTrue(layer.isShown(choice: true, night: night))
+                XCTAssertFalse(layer.isShown(choice: false, night: night))
+            }
+        }
+    }
+
+    func testNightIsFromSunsetToSunrise() {
+        // Greenwich, 21 June 2026: the Sun sets at 20:21 UTC and rises at 03:43.
+        let frame = LocalFrame(lat: 51.4779, lon: 0)
+        func night(_ when: String) -> Bool { Sky.isNight(sun: Sky.direction(of: .sun, at: date(when), frame: frame)) }
+        XCTAssertFalse(night("2026-06-21T20:15"))
+        XCTAssertTrue(night("2026-06-21T20:27"))
+        XCTAssertTrue(night("2026-06-21T03:37"))
+        XCTAssertFalse(night("2026-06-21T03:49"))
+    }
+
     func testBundledStarsLoad() {
         let stars = StarData.load()
         XCTAssertEqual(stars.stars.count, 1_627)
