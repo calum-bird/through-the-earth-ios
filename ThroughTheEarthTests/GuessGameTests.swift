@@ -51,9 +51,9 @@ final class GuessGameTests: XCTestCase {
 
     func testPointsFallWithTheLogarithmOfTheMiss() {
         XCTAssertEqual(GuessGame.points(missKm: 0), 100)
-        XCTAssertEqual(GuessGame.points(missKm: 100), 100)
-        XCTAssertEqual(GuessGame.points(missKm: 500), 59)
-        XCTAssertEqual(GuessGame.points(missKm: 1_000), 41)
+        XCTAssertEqual(GuessGame.points(missKm: 250), 100)
+        XCTAssertEqual(GuessGame.points(missKm: 500), 77)
+        XCTAssertEqual(GuessGame.points(missKm: 1_000), 54)
         XCTAssertEqual(GuessGame.points(missKm: 5_000), 0)
         XCTAssertEqual(GuessGame.points(missKm: 20_000), 0)
         // Halving the miss is worth the same anywhere on the scale.
