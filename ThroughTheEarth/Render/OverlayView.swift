@@ -257,10 +257,14 @@ final class OverlayView: UIView {
             ctx.setStrokeColor(UIColor.black.withAlphaComponent(0.7).cgColor)
             ctx.setLineWidth(1.5)
             ctx.setLineJoin(.round)
+            // A head on a shaft: a bare dart reads as a triangle pointing the wrong way at this size.
             ctx.move(to: CGPoint(x: 12, y: 0))
-            ctx.addLine(to: CGPoint(x: -10, y: -11))
-            ctx.addLine(to: CGPoint(x: -5, y: 0))
-            ctx.addLine(to: CGPoint(x: -10, y: 11))
+            ctx.addLine(to: CGPoint(x: 1, y: -9))
+            ctx.addLine(to: CGPoint(x: 1, y: -3.5))
+            ctx.addLine(to: CGPoint(x: -12, y: -3.5))
+            ctx.addLine(to: CGPoint(x: -12, y: 3.5))
+            ctx.addLine(to: CGPoint(x: 1, y: 3.5))
+            ctx.addLine(to: CGPoint(x: 1, y: 9))
             ctx.closePath()
             ctx.drawPath(using: .fillStroke)
         }
