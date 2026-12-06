@@ -123,6 +123,18 @@ final class AppModel: ObservableObject {
             .filter { $0.isPlanet ? showsPlanets : showsSunAndMoon }
             .map { ($0, SIMD3<Float>(Sky.direction(of: $0, at: now, frame: frame))) }
         moonLitFraction = Sky.moonLitFraction(at: now)
+        #if DEBUG
+        // `-demoSky 1` lines every body up due south to look at the drawings; `-demoMoonLit 0.3` sets the phase.
+        let d = UserDefaults.standard
+        if d.bool(forKey: "demoSky") {
+            sky = sky.enumerated().map { i, mark in
+                let bearing = (180 + Double(i % 3 - 1) * 9) * Double.pi / 180
+                let elevation = (26 - Double(i / 3) * 9) * Double.pi / 180
+                return (mark.body, SIMD3<Float>(Geo.direction(bearing: bearing, depression: -elevation)))
+            }
+        }
+        if d.object(forKey: "demoMoonLit") != nil { moonLitFraction = d.double(forKey: "demoMoonLit") }
+        #endif
         skyVersion += 1
     }
 
