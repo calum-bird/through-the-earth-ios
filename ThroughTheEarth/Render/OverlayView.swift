@@ -53,6 +53,11 @@ final class OverlayView: UIView {
     private var letters: [(layer: CALayer, dir: SIMD3<Float>, size: CGSize)] = []
     private let mapRoot = CALayer()
     private let cityRoot = CALayer()
+    private let skyRoot = CALayer()
+    /// The Sun, Moon and planets: a disc and a name each, made the first time one comes into view.
+    private var skyLayers: [SkyBody: (disc: CALayer, name: CALayer)] = [:]
+    /// The lit fraction the Moon's disc was last drawn for.
+    private var moonDrawnFor = -1.0
     private let arrow = CALayer()
     private let focusText = CALayer()
     /// Where this frame's marks sit that are not ordinary city labels (the focused city or its arrow
@@ -72,7 +77,7 @@ final class OverlayView: UIView {
         horizon.backgroundColor = UIColor(white: 1, alpha: 0.44).cgColor
         horizon.bounds = CGRect(x: 0, y: 0, width: 6000, height: 1.5)
         horizon.allowsEdgeAntialiasing = true
-        for l in [horizon, zenith, mapRoot, cityRoot, arrow, focusText, aimMark, crosshair] { layer.addSublayer(l) }
+        for l in [horizon, zenith, mapRoot, skyRoot, cityRoot, arrow, focusText, aimMark, crosshair] { layer.addSublayer(l) }
         buildFurniture()
     }
 
@@ -336,6 +341,7 @@ final class OverlayView: UIView {
         reserved.removeAll(keepingCapacity: true)
         updateHorizon(cam)
         updateGuess(cam, model: model)
+        updateSky(cam, model: model)
 
         guard model.directions.count == model.data.count, !model.directions.isEmpty else { return }
         if version != model.geometryVersion { reset(model: model) }
@@ -511,6 +517,230 @@ final class OverlayView: UIView {
             mapLayers.removeValue(forKey: i)?.removeFromSuperlayer()
         }
         mapShown = shown
+    }
+
+    // MARK: Sky
+
+    /// Disc radius in points. Not to scale: the real Sun and Moon would be about 5 pt across.
+    private static func skyRadius(_ body: SkyBody) -> CGFloat {
+        switch body {
+        case .sun: return 13
+        case .moon: return 12
+        case .jupiter: return 8
+        case .saturn: return 7
+        case .venus: return 6
+        case .mercury: return 4
+        default: return 5
+        }
+    }
+
+    /// A body as a small painting, centred in a square sprite: a shaded ball with the markings it is
+    /// known by. The Moon is drawn with its lit side to the right and turned on screen to face the Sun.
+    private func skyDisc(_ body: SkyBody, lit: Double) -> (CGImage?, CGSize) {
+        let r = OverlayView.skyRadius(body)
+        let half: CGFloat
+        switch body {
+        case .sun: half = r * 3
+        case .saturn: half = r * 2.5 + 4
+        default: half = r + 8
+        }
+        let size = CGSize(width: half * 2, height: half * 2)
+        let disc = CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r)
+        let space = CGColorSpaceCreateDeviceRGB()
+
+        let image = render(size) { ctx in
+            ctx.translateBy(x: half, y: half)
+
+            func radial(_ stops: [(UIColor, CGFloat)], centre: CGPoint = .zero, from: CGFloat, to: CGFloat) {
+                guard let g = CGGradient(colorsSpace: space, colors: stops.map { $0.0.cgColor } as CFArray,
+                                         locations: stops.map { $0.1 }) else { return }
+                ctx.drawRadialGradient(g, startCenter: centre, startRadius: from, endCenter: centre, endRadius: to,
+                                       options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            }
+            /// Light around a body, fading to nothing.
+            func glow(_ color: UIColor, alpha: CGFloat, to radius: CGFloat) {
+                ctx.saveGState()
+                ctx.addEllipse(in: CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius))
+                ctx.clip()
+                radial([(color.withAlphaComponent(alpha), 0), (color.withAlphaComponent(0), 1)], from: r * 0.9, to: radius)
+                ctx.restoreGState()
+            }
+            /// A soft dark edge, so the body stands out against a bright camera picture.
+            func shadow() {
+                ctx.saveGState()
+                ctx.setShadow(offset: .zero, blur: 4, color: UIColor.black.withAlphaComponent(0.7).cgColor)
+                ctx.setFillColor(UIColor.black.withAlphaComponent(0.5).cgColor)
+                ctx.fillEllipse(in: disc)
+                ctx.restoreGState()
+            }
+            /// A ball lit from the upper left, with `markings` painted on its surface, darkening toward the limb.
+            func ball(_ light: UIColor, _ dark: UIColor, markings: () -> Void = {}) {
+                shadow()
+                ctx.saveGState()
+                ctx.addEllipse(in: disc)
+                ctx.clip()
+                radial([(light, 0), (dark, 1)], centre: CGPoint(x: -0.35 * r, y: -0.4 * r), from: 0, to: 1.9 * r)
+                markings()
+                radial([(UIColor.black.withAlphaComponent(0), 0), (UIColor.black.withAlphaComponent(0.38), 1)], from: 0.55 * r, to: r)
+                ctx.restoreGState()
+            }
+            /// An ellipse on the surface, in units of the radius.
+            func patch(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: UIColor) {
+                ctx.setFillColor(color.cgColor)
+                ctx.fillEllipse(in: CGRect(x: x * r, y: y * r, width: w * r, height: h * r))
+            }
+            /// A cloud band across the whole ball, in units of the radius.
+            func band(_ y: CGFloat, _ h: CGFloat, _ color: UIColor) {
+                ctx.setFillColor(color.cgColor)
+                ctx.fill(CGRect(x: -r, y: y * r, width: 2 * r, height: h * r))
+            }
+
+            switch body {
+            case .sun:
+                glow(UIColor(hex: 0xffb347), alpha: 0.5, to: half)
+                glow(UIColor(hex: 0xfff3c4), alpha: 0.75, to: r * 1.7)
+                ctx.addEllipse(in: disc)
+                ctx.clip()
+                radial([(UIColor(hex: 0xfffdf0), 0), (UIColor(hex: 0xffe680), 0.6), (UIColor(hex: 0xffb92e), 1)], from: 0, to: r)
+
+            case .moon:
+                glow(UIColor(hex: 0xdfe8ff), alpha: 0.1 + 0.3 * CGFloat(lit), to: half)
+                ball(UIColor(hex: 0xf7f4ec), UIColor(hex: 0xb9b3a6)) {
+                    // The seas, roughly where they are on the near side.
+                    let sea = UIColor(hex: 0x6a6763).withAlphaComponent(0.3)
+                    patch(-0.62, -0.55, 0.62, 0.55, sea)
+                    patch(-0.05, -0.38, 0.5, 0.45, sea)
+                    patch(-0.42, 0.05, 0.55, 0.4, sea)
+                    patch(0.22, 0.2, 0.36, 0.32, sea)
+                    // The unlit part: the left-hand limb, closed by the terminator, which is half an ellipse
+                    // bulging toward the dark side past half moon and toward the lit side before it.
+                    // It is not quite black, as the Earth lights it a little.
+                    let bulge = r * CGFloat(1 - 2 * lit) * 4 / 3
+                    ctx.move(to: CGPoint(x: 0, y: -r))
+                    ctx.addArc(center: .zero, radius: r + 1, startAngle: -.pi / 2, endAngle: .pi / 2, clockwise: true)
+                    ctx.addCurve(to: CGPoint(x: 0, y: -r), control1: CGPoint(x: bulge, y: r), control2: CGPoint(x: bulge, y: -r))
+                    ctx.setFillColor(UIColor(hex: 0x0c111c).withAlphaComponent(0.88).cgColor)
+                    ctx.fillPath()
+                }
+
+            case .mercury:
+                ball(UIColor(hex: 0xd2ccc4), UIColor(hex: 0x77716a)) {
+                    let crater = UIColor.black.withAlphaComponent(0.22)
+                    patch(-0.5, -0.3, 0.4, 0.4, crater)
+                    patch(0.1, 0.15, 0.45, 0.45, crater)
+                }
+
+            case .venus:
+                glow(UIColor(hex: 0xfff1c2), alpha: 0.4, to: half)
+                ball(UIColor(hex: 0xfffaea), UIColor(hex: 0xd6b26e)) {
+                    band(-0.35, 0.22, UIColor.white.withAlphaComponent(0.28))
+                    band(0.25, 0.2, UIColor(hex: 0xc89b55).withAlphaComponent(0.25))
+                }
+
+            case .mars:
+                ball(UIColor(hex: 0xffa273), UIColor(hex: 0xa3411f)) {
+                    let dusk = UIColor(hex: 0x6e2616).withAlphaComponent(0.4)
+                    patch(-0.6, -0.15, 0.8, 0.45, dusk)
+                    patch(0.1, 0.25, 0.6, 0.35, dusk)
+                    patch(-0.4, -1.12, 0.8, 0.42, UIColor.white.withAlphaComponent(0.9))   // the polar cap
+                }
+
+            case .jupiter:
+                ball(UIColor(hex: 0xf6e6cf), UIColor(hex: 0xb58d63)) {
+                    let belt = UIColor(hex: 0xa9683f).withAlphaComponent(0.6)
+                    band(-0.62, 0.2, belt.withAlphaComponent(0.35))
+                    band(-0.3, 0.24, belt)
+                    band(0.18, 0.26, belt)
+                    band(0.62, 0.16, belt.withAlphaComponent(0.35))
+                    patch(0.1, 0.16, 0.46, 0.3, UIColor(hex: 0xc9502f).withAlphaComponent(0.9))   // the Great Red Spot
+                }
+
+            case .saturn:
+                // The rings go round the back, then the ball, then round the front.
+                let tilt = CGAffineTransform(rotationAngle: -0.35).scaledBy(x: 1, y: 0.3)
+                func rings(front: Bool) {
+                    for (radius, width, color) in [(2.05 * r, 0.5 * r, UIColor(hex: 0xe3d2a4).withAlphaComponent(0.95)),
+                                                   (2.12 * r, 0.07 * r, UIColor(hex: 0x4a3f2a).withAlphaComponent(0.55)),
+                                                   (1.55 * r, 0.22 * r, UIColor(hex: 0xb7a67c).withAlphaComponent(0.8))] {
+                        let path = CGMutablePath()
+                        path.addArc(center: .zero, radius: radius, startAngle: front ? 0 : .pi, endAngle: front ? .pi : 2 * .pi,
+                                    clockwise: false, transform: tilt)
+                        ctx.addPath(path)
+                        ctx.setStrokeColor(color.cgColor)
+                        ctx.setLineWidth(width)
+                        ctx.strokePath()
+                    }
+                }
+                rings(front: false)
+                ball(UIColor(hex: 0xf7e9c0), UIColor(hex: 0xb4955a)) {
+                    band(-0.3, 0.2, UIColor(hex: 0xb08c55).withAlphaComponent(0.35))
+                    band(0.2, 0.22, UIColor(hex: 0xb08c55).withAlphaComponent(0.3))
+                }
+                rings(front: true)
+
+            case .uranus:
+                ball(UIColor(hex: 0xd6f8f8), UIColor(hex: 0x58aeb8))
+
+            case .neptune:
+                ball(UIColor(hex: 0x9dbdff), UIColor(hex: 0x2947ad)) {
+                    band(-0.2, 0.18, UIColor.white.withAlphaComponent(0.18))
+                    patch(-0.1, 0.2, 0.5, 0.3, UIColor(hex: 0x16296e).withAlphaComponent(0.5))
+                }
+            }
+        }
+        return (image, size)
+    }
+
+    /// The Sun, Moon and planets where they really are: in the sky, or through the ground beneath it.
+    private func updateSky(_ cam: ViewCamera, model: AppModel) {
+        var seen = Set<SkyBody>()
+        // During a round the screen is bare but for the crosshair.
+        let marks = model.hidesCities ? [] : model.sky
+        let sun = model.sky.first { $0.body == .sun }?.direction
+        for (body, direction) in marks {
+            guard let p = cam.project(enu: direction), bounds.insetBy(dx: -30, dy: -30).contains(p) else { continue }
+            seen.insert(body)
+            if skyLayers[body] == nil {
+                let disc = CALayer(), name = CALayer()
+                let text = NSAttributedString(string: body.name, attributes: [
+                    .font: UIFont.systemFont(ofSize: body.isPlanet ? 11 : 13, weight: .semibold),
+                    .foregroundColor: UIColor(white: 1, alpha: body.isPlanet ? 0.85 : 1)])
+                let (image, size) = textSprite(text)
+                setImage(name, image, size)
+                skyRoot.addSublayer(disc)
+                skyRoot.addSublayer(name)
+                skyLayers[body] = (disc, name)
+                if body == .moon { moonDrawnFor = -1 }
+            }
+            guard let layers = skyLayers[body] else { continue }
+            if layers.disc.contents == nil || (body == .moon && abs(model.moonLitFraction - moonDrawnFor) > 0.02) {
+                let (image, size) = skyDisc(body, lit: model.moonLitFraction)
+                setImage(layers.disc, image, size)
+                layers.disc.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+                if body == .moon { moonDrawnFor = model.moonLitFraction }
+            }
+            layers.disc.position = p
+            if body == .moon, let sun {
+                // Turn the lit side toward the Sun: the way to it across the sky, as it lies on screen.
+                let m = cam.toDevice(direction), s = cam.toDevice(sun)
+                let toward = s - simd_dot(s, m) * m
+                layers.disc.transform = CATransform3DMakeRotation(CGFloat(atan2(-toward.y, toward.x)), 0, 0, 1)
+            }
+            let r = OverlayView.skyRadius(body), size = layers.name.bounds.size
+            let origin = CGPoint(x: p.x - size.width / 2, y: p.y + r + (body == .sun ? 4 : 1))
+            place(layers.name, origin)
+            // A little fainter when it is on the far side of the ground.
+            let opacity: Float = direction.z < 0 ? 0.7 : 1
+            layers.disc.opacity = opacity
+            layers.name.opacity = opacity
+            reserved.append(CGRect(x: p.x - r - 2, y: p.y - r - 2, width: 2 * r + 4, height: 2 * r + 4))
+            reserved.append(CGRect(origin: origin, size: size))
+        }
+        for (body, layers) in skyLayers where !seen.contains(body) {
+            layers.disc.removeFromSuperlayer()
+            layers.name.removeFromSuperlayer()
+            skyLayers[body] = nil
+        }
     }
 
     // MARK: Guessing game

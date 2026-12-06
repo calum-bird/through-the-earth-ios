@@ -57,6 +57,21 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var histogram: [Int] = Array(repeating: 0, count: 16)
 
+    // MARK: Sky
+    @Published var showsSunAndMoon: Bool {
+        didSet { UserDefaults.standard.set(showsSunAndMoon, forKey: "showsSunAndMoon"); refreshSky() }
+    }
+    @Published var showsPlanets: Bool {
+        didSet { UserDefaults.standard.set(showsPlanets, forKey: "showsPlanets"); refreshSky() }
+    }
+    /// The bodies switched on, with the direction to each in east, north, up. They cross the sky
+    /// a quarter of a degree a minute, so this is worked out again every few seconds.
+    private(set) var sky: [(body: SkyBody, direction: SIMD3<Float>)] = []
+    private(set) var moonLitFraction = 0.5
+    /// Bumped whenever `sky` changes, so the frame loop redraws a phone that is lying still.
+    private(set) var skyVersion = 0
+    private var skyTimer: Timer?
+
     // MARK: Guessing game
     @Published private(set) var guess: GuessState?
     /// While aiming: whether the centre of the screen looks into the ground, so a guess can be locked in.
@@ -78,6 +93,8 @@ final class AppModel: ObservableObject {
         let d = UserDefaults.standard
         mapMode = d.object(forKey: "mapMode") == nil ? .full : MapMode(rawValue: d.integer(forKey: "mapMode")) ?? .full
         cutoff = d.object(forKey: "cutoff") == nil ? 1_000_000 : max(1_000, d.integer(forKey: "cutoff"))
+        showsSunAndMoon = d.object(forKey: "showsSunAndMoon") == nil ? true : d.bool(forKey: "showsSunAndMoon")
+        showsPlanets = d.object(forKey: "showsPlanets") == nil ? true : d.bool(forKey: "showsPlanets")
         let region = Locale.current.region?.identifier ?? ""
         let lang = Locale.current.language.languageCode?.identifier ?? ""
         usesMiles = lang == "en" && ["US", "GB", "LR", "MM"].contains(region)
@@ -93,6 +110,32 @@ final class AppModel: ObservableObject {
         }
         location.start()
         loadData()
+        skyTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshSky() }
+        }
+    }
+
+    /// Where the Sun, Moon and planets are right now, for the ones switched on.
+    private func refreshSky() {
+        guard let frame = localFrame else { return }
+        let now = Date()
+        sky = SkyBody.allCases
+            .filter { $0.isPlanet ? showsPlanets : showsSunAndMoon }
+            .map { ($0, SIMD3<Float>(Sky.direction(of: $0, at: now, frame: frame))) }
+        moonLitFraction = Sky.moonLitFraction(at: now)
+        #if DEBUG
+        // `-demoSky 1` lines every body up due south to look at the drawings; `-demoMoonLit 0.3` sets the phase.
+        let d = UserDefaults.standard
+        if d.bool(forKey: "demoSky") {
+            sky = sky.enumerated().map { i, mark in
+                let bearing = (180 + Double(i % 3 - 1) * 9) * Double.pi / 180
+                let elevation = (26 - Double(i / 3) * 9) * Double.pi / 180
+                return (mark.body, SIMD3<Float>(Geo.direction(bearing: bearing, depression: -elevation)))
+            }
+        }
+        if d.object(forKey: "demoMoonLit") != nil { moonLitFraction = d.double(forKey: "demoMoonLit") }
+        #endif
+        skyVersion += 1
     }
 
     /// Cities over 100k load first so the app starts at once; all 226,664 places load behind them.
@@ -150,6 +193,7 @@ final class AppModel: ObservableObject {
                 self.far = far
                 self.distanceKm = km
                 self.geometryVersion += 1
+                self.refreshSky()
                 self.objectWillChange.send()
             }
         }
