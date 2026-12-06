@@ -21,6 +21,7 @@ struct CityCard: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(model.regions.countryName(model.data.country[index]))
                 .popover(isPresented: $model.showCountry, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
                     HStack(spacing: 8) {
                         Text(flagEmoji(model.data.country[index])).font(.system(size: 20))
@@ -44,11 +45,11 @@ struct CityCard: View {
 
                 Spacer(minLength: 4)
 
-                RoundButton(systemName: "viewfinder", size: 36, iconSize: 16,
+                RoundButton(systemName: "viewfinder", label: "Show only this city", size: 36, iconSize: 16,
                             tint: focused ? .focusCyan : .white, active: focused) {
                     withAnimation(.ui) { model.toggleFocusOnSelected() }
                 }
-                RoundButton(systemName: "xmark", size: 36, iconSize: 14) {
+                RoundButton(systemName: "xmark", label: "Close", size: 36, iconSize: 14) {
                     withAnimation(.ui) {
                         model.focused = nil
                         model.select(nil)

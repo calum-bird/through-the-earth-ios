@@ -40,6 +40,8 @@ extension View {
 /// A round glass icon button.
 struct RoundButton: View {
     var systemName: String
+    /// What VoiceOver reads; the symbol's own name ("Gear Shape, Filled") says nothing about what it does.
+    var label: String
     var size: CGFloat = 44
     var iconSize: CGFloat = 18
     var tint: Color = .white
@@ -57,5 +59,7 @@ struct RoundButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }

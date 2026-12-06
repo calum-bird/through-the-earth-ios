@@ -29,13 +29,13 @@ struct ContentView: View {
                 HStack(alignment: .top, spacing: 12) {
                     GuessPrompt(model: model, index: target)
                     Spacer(minLength: 0)
-                    RoundButton(systemName: "xmark") { withAnimation(.ui) { model.endGuessing() } }
+                    RoundButton(systemName: "xmark", label: "End game") { withAnimation(.ui) { model.endGuessing() } }
                 }
                 .transition(.opacity.combined(with: .offset(y: -12)))
             } else if model.guess == .finished {
                 HStack {
                     Spacer(minLength: 0)
-                    RoundButton(systemName: "xmark") { withAnimation(.ui) { model.endGuessing() } }
+                    RoundButton(systemName: "xmark", label: "End game") { withAnimation(.ui) { model.endGuessing() } }
                 }
                 .transition(.opacity)
             } else {
@@ -43,7 +43,7 @@ struct ContentView: View {
                     SearchControl(model: model)
                         .frame(maxWidth: model.searchOpen ? .infinity : nil, alignment: .leading)
                     if !model.searchOpen {
-                        RoundButton(systemName: "play.fill", active: model.guess == .choosing) {
+                        RoundButton(systemName: "play.fill", label: "Play", active: model.guess == .choosing) {
                             withAnimation(.ui) { model.toggleGuessMenu() }
                         }
                         .opacity(model.canPlay ? 1 : 0.4)
@@ -60,7 +60,7 @@ struct ContentView: View {
                         }
                         .frame(maxWidth: .infinity)
 
-                        RoundButton(systemName: "gearshape.fill", active: model.settingsOpen) {
+                        RoundButton(systemName: "gearshape.fill", label: "Settings", active: model.settingsOpen) {
                             withAnimation(.ui) {
                                 if model.guess == .choosing { model.toggleGuessMenu() }
                                 model.settingsOpen.toggle()
@@ -160,6 +160,8 @@ struct FocusChip: View {
             .glass(Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Showing only \(name)")
+        .accessibilityHint("Shows all cities again")
         .frame(maxWidth: 220)
     }
 }
