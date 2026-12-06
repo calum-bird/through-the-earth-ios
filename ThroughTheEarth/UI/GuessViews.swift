@@ -1,35 +1,73 @@
 import SwiftUI
 import UIKit
 
-/// The menu under the play button: the tutorial, or how obscure the cities are. Picking one starts the first round.
+/// The menu under the play button: the tutorial, then three levels. Tapping a level starts the first
+/// round; its info dot opens a popover saying how big its cities are and how much the prompt gives away.
 struct DifficultyMenu: View {
     @ObservedObject var model: AppModel
+    @State private var explaining: Difficulty?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Difficulty.allCases) { level in
                 if level != Difficulty.allCases.first { Divider().overlay(Color.white.opacity(0.08)) }
-                Button {
-                    withAnimation(.ui) { model.startGuessing(level) }
-                } label: {
-                    HStack {
+                HStack(spacing: 0) {
+                    Button {
+                        withAnimation(.ui) { model.startGuessing(level) }
+                    } label: {
                         Text(level.title)
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(.white)
-                        Spacer(minLength: 16)
-                        Text(level.caption)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.quietGrey)
+                            .padding(.leading, 16)
+                            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
-                    .padding(.horizontal, 16)
-                    .frame(height: 48)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+
+                    if let info = level.info {
+                        Button {
+                            explaining = explaining == level ? nil : level
+                        } label: {
+                            Image(systemName: "info.circle")
+                                .font(.system(size: 17))
+                                .foregroundStyle(Color.quietGrey)
+                                .frame(width: 48, height: 48)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("About \(level.title)")
+                        .popover(isPresented: Binding(get: { explaining == level },
+                                                      set: { if !$0, explaining == level { explaining = nil } }),
+                                 attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                infoLine("person.2.fill", info.size)
+                                infoLine("text.bubble.fill", info.hint)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 14)
+                            .fixedSize()
+                            .presentationCompactAdaptation(.popover)
+                            .preferredColorScheme(.dark)
+                        }
+                    }
                 }
-                .buttonStyle(.plain)
             }
         }
-        .frame(width: 270)
+        .frame(width: 200)
         .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func infoLine(_ systemName: String, _ text: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: systemName)
+                .font(.system(size: 13))
+                .foregroundStyle(Color.quietGrey)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.white)
+        }
     }
 }
 

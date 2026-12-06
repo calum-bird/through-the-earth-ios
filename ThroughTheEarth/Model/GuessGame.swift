@@ -25,12 +25,14 @@ enum Difficulty: Int, CaseIterable, Identifiable {
         }
     }
 
-    var caption: String {
+    /// What the level asks for and what it gives away, for the menu's info popover.
+    /// The tutorial explains itself as it goes, so it has none.
+    var info: (size: String, hint: String)? {
         switch self {
-        case .tutorial: return "Follow the arrow"
-        case .easy: return "5M+ · region, country"
-        case .medium: return "1M–5M · region"
-        case .hard: return "300k–1M · name only"
+        case .tutorial: return nil
+        case .easy: return ("Over 5 million people", "Region and country shown")
+        case .medium: return ("1 to 5 million people", "Region shown, country hidden")
+        case .hard: return ("300,000 to 1 million people", "City name only")
         }
     }
 
