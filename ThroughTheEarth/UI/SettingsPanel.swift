@@ -34,6 +34,8 @@ struct SettingsPanel: View {
                 Divider().overlay(Color.white.opacity(0.08))
                 SkySwitch(title: "Planets", systemName: "circle.circle.fill", isOn: $model.showsPlanets)
                 Divider().overlay(Color.white.opacity(0.08))
+                SkySwitch(title: "Stars and constellations", systemName: "sparkles", isOn: $model.showsStars)
+                Divider().overlay(Color.white.opacity(0.08))
             }
 
             Credits()
@@ -101,7 +103,7 @@ private struct Credits: View {
             .buttonStyle(.plain)
 
             if open {
-                Text("Places from [GeoNames](https://www.geonames.org/), CC BY 4.0.\nMap from [Natural Earth](https://www.naturalearthdata.com/), public domain.")
+                Text("Places from [GeoNames](https://www.geonames.org/), CC BY 4.0.\nMap from [Natural Earth](https://www.naturalearthdata.com/), public domain.\nStars and constellations from [d3-celestial](https://github.com/ofrohn/d3-celestial), © 2015 Olaf Frohn, BSD 3-Clause.")
                     .font(.system(size: 12))
                     .foregroundStyle(Color.quietGrey)
                     .tint(Color.sliderBlue)

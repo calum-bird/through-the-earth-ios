@@ -17,6 +17,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var fullDataLoaded = false
     private(set) var regions = Regions()
     private(set) var globe = GlobeData()
+    private(set) var stars = StarData()
     private var searcher: CitySearch?
 
     // MARK: Location
@@ -64,6 +65,11 @@ final class AppModel: ObservableObject {
     @Published var showsPlanets: Bool {
         didSet { UserDefaults.standard.set(showsPlanets, forKey: "showsPlanets"); refreshSky() }
     }
+    @Published var showsStars: Bool {
+        didSet { UserDefaults.standard.set(showsStars, forKey: "showsStars"); refreshSky() }
+    }
+    /// Turns a star's catalogue direction into east, north, up right now; nil when the stars are switched off.
+    private(set) var starsToLocal: simd_float3x3?
     /// The bodies switched on, with the direction to each in east, north, up. They cross the sky
     /// a quarter of a degree a minute, so this is worked out again every few seconds.
     private(set) var sky: [(body: SkyBody, direction: SIMD3<Float>)] = []
@@ -95,6 +101,7 @@ final class AppModel: ObservableObject {
         cutoff = d.object(forKey: "cutoff") == nil ? 1_000_000 : max(1_000, d.integer(forKey: "cutoff"))
         showsSunAndMoon = d.object(forKey: "showsSunAndMoon") == nil ? true : d.bool(forKey: "showsSunAndMoon")
         showsPlanets = d.object(forKey: "showsPlanets") == nil ? true : d.bool(forKey: "showsPlanets")
+        showsStars = d.object(forKey: "showsStars") == nil ? true : d.bool(forKey: "showsStars")
         let region = Locale.current.region?.identifier ?? ""
         let lang = Locale.current.language.languageCode?.identifier ?? ""
         usesMiles = lang == "en" && ["US", "GB", "LR", "MM"].contains(region)
@@ -123,6 +130,12 @@ final class AppModel: ObservableObject {
             .filter { $0.isPlanet ? showsPlanets : showsSunAndMoon }
             .map { ($0, SIMD3<Float>(Sky.direction(of: $0, at: now, frame: frame))) }
         moonLitFraction = Sky.moonLitFraction(at: now)
+        if showsStars {
+            let turn = Sky.starsToLocal(at: now, frame: frame)
+            starsToLocal = simd_float3x3(columns: (SIMD3<Float>(turn.columns.0), SIMD3<Float>(turn.columns.1), SIMD3<Float>(turn.columns.2)))
+        } else {
+            starsToLocal = nil
+        }
         #if DEBUG
         // `-demoSky 1` lines every body up due south to look at the drawings; `-demoMoonLit 0.3` sets the phase.
         let d = UserDefaults.standard
@@ -143,10 +156,12 @@ final class AppModel: ObservableObject {
         Task.detached(priority: .userInitiated) {
             let regions = Regions.load()
             let globe = GlobeData.load()
+            let stars = StarData.load()
             let top = CityData.load(resource: "top") ?? .empty
             await MainActor.run {
                 self.regions = regions
                 self.globe = globe
+                self.stars = stars
                 self.setData(top)
                 PerfMonitor.shared.mark("top cities ready")
             }

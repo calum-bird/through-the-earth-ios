@@ -2,7 +2,9 @@
 """Rebuild the bundled data files from GeoNames and Natural Earth downloads.
 
 Usage:
-    python3 tools/build_data.py <raw-dir> <out-dir>
+    python3 tools/build_data.py <raw-dir> <out-dir> [cities regions globe sky]
+
+With no parts named, everything is rebuilt.
 
 <raw-dir> must contain:
     cities500.txt                     https://download.geonames.org/export/dump/cities500.zip
@@ -12,12 +14,18 @@ Usage:
     ne_110m_lakes.geojson
     ne_110m_admin_0_boundary_lines_land.geojson
     ne_110m_admin_0_countries.geojson
+    stars.6.json                      https://github.com/ofrohn/d3-celestial (data/)
+    constellations.json
+    constellations.lines.json
+    starnames.json
 
 Writes to <out-dir>:
     cities.tsv    every place, sorted by population (largest first)
     top.tsv       the prefix of cities.tsv with population >= 100,000
     regions.json  {"countries": {cc: name}, "regions": {"cc.admin1": name}}
     globe.json    {"land": [...], "lakes": [...], "borders": [...], "labels": [...]}
+    sky.json      {"stars": [[ra, dec, magnitude, colour]], "lines": [[[ra, dec], ...]],
+                   "constellations": [[name, ra, dec]], "names": [[name, ra, dec]]}
 
 City rows are: name, lat, lon, population, country code, admin1 code.
 Coordinates are rounded to 2 decimals (about 1 km).
@@ -132,14 +140,61 @@ def build_globe(raw, out):
     print(f"globe: {len(land)} land, {len(lakes)} lakes, {len(borders)} borders, {len(labels)} labels")
 
 
+STAR_LIMIT = 5.0    # magnitude: what a dark suburb shows, about 1,600 stars
+NAMED_LIMIT = 1.6   # the couple of dozen stars bright enough to be worth naming
+
+
+def build_sky(raw, out):
+    """Stars, constellation figures and names from d3-celestial. Angles are degrees for the equinox of 2000."""
+    def load(name):
+        with open(os.path.join(raw, name), encoding="utf-8") as f:
+            return json.load(f)
+
+    def point(c):
+        return [round(c[0] % 360, 3), round(c[1], 3)]
+
+    names = load("starnames.json")
+    stars, named = [], []
+    for feat in load("stars.6.json")["features"]:
+        p = feat["properties"]
+        if p["mag"] > STAR_LIMIT:
+            continue
+        ra, dec = point(feat["geometry"]["coordinates"])
+        try:
+            colour = round(float(p.get("bv") or 0.6), 2)   # B-V; 0.6 is a white star like the Sun
+        except ValueError:
+            colour = 0.6
+        stars.append([ra, dec, p["mag"], colour])
+        name = names.get(str(feat["id"]), {}).get("name", "")
+        if name and p["mag"] <= NAMED_LIMIT:
+            named.append((p["mag"], [name, ra, dec]))
+    stars.sort(key=lambda s: s[2])
+    named.sort(key=lambda n: n[0])
+
+    lines = []
+    for feat in load("constellations.lines.json")["features"]:
+        for part in feat["geometry"]["coordinates"]:
+            if len(part) >= 2:
+                lines.append([point(c) for c in part])
+    constellations = [[f["properties"]["name"]] + point(f["geometry"]["coordinates"])
+                      for f in load("constellations.json")["features"]]
+    with open(os.path.join(out, "sky.json"), "w", encoding="utf-8") as f:
+        json.dump({"stars": stars, "lines": lines, "constellations": constellations, "names": [n for _, n in named]},
+                  f, ensure_ascii=False, separators=(",", ":"))
+    print(f"sky: {len(stars):,} stars, {len(lines)} lines, {len(constellations)} constellations, {len(named)} named stars")
+
+
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) < 3:
         sys.exit(__doc__)
     raw, out = sys.argv[1], sys.argv[2]
+    parts = {"cities": build_cities, "regions": build_regions, "globe": build_globe, "sky": build_sky}
+    wanted = sys.argv[3:] or list(parts)
+    if any(w not in parts for w in wanted):
+        sys.exit(__doc__)
     os.makedirs(out, exist_ok=True)
-    build_cities(raw, out)
-    build_regions(raw, out)
-    build_globe(raw, out)
+    for w in wanted:
+        parts[w](raw, out)
 
 
 if __name__ == "__main__":

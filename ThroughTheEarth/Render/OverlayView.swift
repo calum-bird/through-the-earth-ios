@@ -56,6 +56,8 @@ final class OverlayView: UIView {
     private let skyRoot = CALayer()
     /// The Sun, Moon and planets: a disc and a name each, made the first time one comes into view.
     private var skyLayers: [SkyBody: (disc: CALayer, name: CALayer)] = [:]
+    /// Names of bright stars and constellations on screen, by their index in the star data's labels.
+    private var starNameLayers: [Int: CALayer] = [:]
     /// The lit fraction the Moon's disc was last drawn for.
     private var moonDrawnFor = -1.0
     private let arrow = CALayer()
@@ -342,6 +344,7 @@ final class OverlayView: UIView {
         updateHorizon(cam)
         updateGuess(cam, model: model)
         updateSky(cam, model: model)
+        updateStarNames(cam, model: model)
 
         guard model.directions.count == model.data.count, !model.directions.isEmpty else { return }
         if version != model.geometryVersion { reset(model: model) }
@@ -740,6 +743,53 @@ final class OverlayView: UIView {
             layers.disc.removeFromSuperlayer()
             layers.name.removeFromSuperlayer()
             skyLayers[body] = nil
+        }
+    }
+
+    /// Names for the brightest stars and for the constellations, above the horizon only, like the figures.
+    /// A name that would sit on another mark is left out; the stars' own come first.
+    private func updateStarNames(_ cam: ViewCamera, model: AppModel) {
+        var seen = Set<Int>()
+        if let toLocal = model.starsToLocal, !model.hidesCities {
+            let toDevice = cam.enuToDevice * toLocal
+            let up = cam.upInDevice
+            let screen = bounds.insetBy(dx: -40, dy: -12)
+            for (i, label) in model.stars.labels.enumerated() {
+                let d = toDevice * label.unit
+                guard simd_dot(d, up) > 0.02, let p = cam.project(device: d), screen.contains(p) else { continue }
+                let layer: CALayer
+                if let existing = starNameLayers[i] {
+                    layer = existing
+                } else {
+                    let text = label.isStar
+                        ? NSAttributedString(string: label.name, attributes: [
+                            .font: UIFont.systemFont(ofSize: 11, weight: .medium),
+                            .foregroundColor: UIColor(white: 1, alpha: 0.8)])
+                        : NSAttributedString(string: label.name.uppercased(), attributes: [
+                            .font: UIFont.systemFont(ofSize: 10, weight: .semibold), .kern: 1.4,
+                            .foregroundColor: UIColor(red: 0.70, green: 0.80, blue: 1, alpha: 0.62)])
+                    layer = CALayer()
+                    let (image, size) = textSprite(text)
+                    setImage(layer, image, size)
+                }
+                // A star's name sits beside it; a constellation's is centred on its figure.
+                let size = layer.bounds.size
+                let origin = label.isStar ? CGPoint(x: p.x + 4, y: p.y - size.height / 2)
+                                          : CGPoint(x: p.x - size.width / 2, y: p.y - size.height / 2)
+                let box = CGRect(origin: origin, size: size).insetBy(dx: 1, dy: 2)
+                if reserved.contains(where: { $0.intersects(box) }) { continue }
+                reserved.append(box)
+                seen.insert(i)
+                if starNameLayers[i] == nil {
+                    skyRoot.addSublayer(layer)
+                    starNameLayers[i] = layer
+                }
+                place(layer, origin)
+            }
+        }
+        for (i, layer) in starNameLayers where !seen.contains(i) {
+            layer.removeFromSuperlayer()
+            starNameLayers[i] = nil
         }
     }
 
