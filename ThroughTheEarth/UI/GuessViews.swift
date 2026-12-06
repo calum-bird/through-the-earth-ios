@@ -104,35 +104,38 @@ struct LockInButton: View {
     }
 }
 
-/// How far off the guess was, and what it was actually pointing at.
+/// How far off the guess was, what it was actually pointing at, and the points as a ring that fills.
 struct GuessResultCard: View {
     @ObservedObject var model: AppModel
     var result: GuessResult
 
     var body: some View {
         let miss = model.distanceParts(km: result.missKm)
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(miss.number)
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(.white)
-                    .monospacedDigit()
-                Text("\(miss.unit) off")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(Color.quietGrey)
-                Spacer(minLength: 8)
-                Text("+\(result.points)")
-                    .font(.system(size: 34, weight: .bold))
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(GuessVerdict.text(points: result.points))
+                    .font(.system(size: 11, weight: .semibold))
+                    .kerning(1.2)
                     .foregroundStyle(Color.focusCyan)
-                    .monospacedDigit()
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(miss.number)
+                        .font(.system(size: 34, weight: .bold))
+                        .foregroundStyle(.white)
+                        .monospacedDigit()
+                    Text("\(miss.unit) off")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(Color.quietGrey)
+                }
+                if let pointedAt {
+                    Text(pointedAt)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Color.nearWhite)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            if let pointedAt {
-                Text(pointedAt)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Color.nearWhite)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Spacer(minLength: 0)
+            ScoreRing(points: result.points)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -150,7 +153,63 @@ struct GuessResultCard: View {
     }
 }
 
-/// The end of a game: the total, and each city with how far off the guess was and what it scored.
+/// A word for the score, so the number has a meaning before anyone learns the scale.
+enum GuessVerdict {
+    static func text(points: Int) -> String {
+        switch points {
+        case GuessGame.maxPoints...: return "BULLSEYE"
+        case 75...: return "SO CLOSE"
+        case 50...: return "RIGHT NEIGHBOURHOOD"
+        case 25...: return "RIGHT PART OF THE WORLD"
+        case 1...: return "A LONG WAY OFF"
+        default: return "NOT EVEN CLOSE"
+        }
+    }
+}
+
+/// The points for one guess: a ring that fills as the number counts up from zero.
+struct ScoreRing: View {
+    var points: Int
+    @State private var shown = 0.0
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.12), lineWidth: 5)
+            Circle()
+                .trim(from: 0, to: shown / Double(GuessGame.maxPoints))
+                .stroke(Color.focusCyan, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            VStack(spacing: -2) {
+                RollingNumber(value: shown)
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(.white)
+                    .monospacedDigit()
+                Text("pts")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.quietGrey)
+            }
+        }
+        .frame(width: 72, height: 72)
+        .onAppear {
+            // Start once the card has slid in, so the count is seen from zero.
+            withAnimation(.easeOut(duration: 0.9).delay(0.3)) { shown = Double(points) }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("\(points) points")
+    }
+}
+
+/// A whole number that counts through the values in between when it is animated.
+private struct RollingNumber: View, Animatable {
+    var value: Double
+    var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+    var body: some View { Text("\(Int(value.rounded()))") }
+}
+
+/// The end of a game: the total, a bar for each round, and each city with how far off the guess was.
 struct GuessSummaryCard: View {
     @ObservedObject var model: AppModel
 
@@ -160,9 +219,11 @@ struct GuessSummaryCard: View {
                 Text("\(model.guessTotal)")
                     .font(.system(size: 44, weight: .bold))
                     .foregroundStyle(.white)
-                Text("/ \(GuessGame.rounds * GuessGame.maxPoints)")
+                Text("/ \(GuessGame.rounds * GuessGame.maxPoints) pts")
                     .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(Color.quietGrey)
+                Spacer(minLength: 8)
+                RoundBars(points: model.guessRounds.map(\.points))
             }
             .monospacedDigit()
 
@@ -191,13 +252,36 @@ struct GuessSummaryCard: View {
             Text("\(miss.number) \(miss.unit)")
                 .font(.system(size: 14))
                 .foregroundStyle(Color.quietGrey)
-            Text("\(round.points)")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color.focusCyan)
-                .frame(minWidth: 30, alignment: .trailing)
+            (Text("\(round.points)").font(.system(size: 15, weight: .semibold)).foregroundColor(.focusCyan)
+             + Text(" pts").font(.system(size: 12, weight: .medium)).foregroundColor(.quietGrey))
+                .frame(minWidth: 54, alignment: .trailing)
         }
         .monospacedDigit()
         .frame(height: 38)
+    }
+}
+
+/// The game at a glance: one bar per round, as tall as its points.
+private struct RoundBars: View {
+    var points: [Int]
+    @State private var grown = false
+    private let height: CGFloat = 30
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 4) {
+            ForEach(Array(points.enumerated()), id: \.offset) { i, p in
+                ZStack(alignment: .bottom) {
+                    Capsule().fill(Color.white.opacity(0.12))
+                    Capsule().fill(Color.focusCyan)
+                        .frame(height: grown ? max(6, height * CGFloat(p) / CGFloat(GuessGame.maxPoints)) : 6)
+                        .opacity(p > 0 ? 1 : 0)
+                        .animation(.spring(response: 0.5, dampingFraction: 0.7).delay(0.3 + 0.08 * Double(i)), value: grown)
+                }
+                .frame(width: 6, height: height)
+            }
+        }
+        .onAppear { grown = true }
+        .accessibilityHidden(true)
     }
 }
 
