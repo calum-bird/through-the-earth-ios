@@ -49,6 +49,11 @@ final class GuessGameTests: XCTestCase {
         XCTAssertEqual(result.nearest, 1)
     }
 
+    func testHarderLevelsGiveAwayLessAboutWhereTheCityIs() {
+        XCTAssertEqual(Difficulty.allCases.filter(\.namesCountry), [.tutorial, .easy])
+        XCTAssertEqual(Difficulty.allCases.filter(\.namesRegion), [.tutorial, .easy, .medium])
+    }
+
     func testPointsFallWithTheLogarithmOfTheMiss() {
         XCTAssertEqual(GuessGame.points(missKm: 0), 100)
         XCTAssertEqual(GuessGame.points(missKm: 250), 100)

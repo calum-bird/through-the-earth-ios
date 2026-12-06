@@ -1,8 +1,8 @@
 import Foundation
 import simd
 
-/// How well known the cities in a round are, by population. The tutorial asks for the very largest
-/// and leads to each with an arrow, to show how aiming works.
+/// How well known the cities in a round are, by population, and how much the prompt gives away about
+/// where they are. The tutorial asks for the very largest and leads to each with an arrow.
 enum Difficulty: Int, CaseIterable, Identifiable {
     case tutorial, easy, medium, hard
 
@@ -10,6 +10,11 @@ enum Difficulty: Int, CaseIterable, Identifiable {
 
     /// An arrow shows the way to the city while aiming.
     var guided: Bool { self == .tutorial }
+
+    /// How much the prompt says about where the city is while aiming: Easy and the tutorial give its
+    /// region and country, Medium its region alone, Hard nothing but the name.
+    var namesRegion: Bool { self != .hard }
+    var namesCountry: Bool { self == .tutorial || self == .easy }
 
     var title: String {
         switch self {
@@ -20,12 +25,14 @@ enum Difficulty: Int, CaseIterable, Identifiable {
         }
     }
 
-    var caption: String {
+    /// What the level asks for and what it gives away, for the menu's info popover.
+    /// The tutorial explains itself as it goes, so it has none.
+    var info: (size: String, hint: String)? {
         switch self {
-        case .tutorial: return "Follow the arrow"
-        case .easy: return "Over 5M people"
-        case .medium: return "1M to 5M"
-        case .hard: return "300k to 1M"
+        case .tutorial: return nil
+        case .easy: return ("Over 5 million people", "Region and country shown")
+        case .medium: return ("1 to 5 million people", "Region shown, country hidden")
+        case .hard: return ("300,000 to 1 million people", "City name only")
         }
     }
 
