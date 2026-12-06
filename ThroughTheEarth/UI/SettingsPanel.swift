@@ -11,6 +11,7 @@ struct SettingsPanel: View {
                 Image(systemName: "person.2.fill")
                     .font(.system(size: 13))
                     .foregroundStyle(Color.quietGrey)
+                    .accessibilityHidden(true)
                 Text("\(SettingsPanel.readout(model.cutoff))+")
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(.white)
@@ -154,5 +155,14 @@ private struct CutoffSlider: View {
             }
         }
         .frame(height: histogramHeight + thumb + 30)
+        // A hand-built slider: VoiceOver gets one adjustable control that moves a histogram bar at a time.
+        .accessibilityElement()
+        .accessibilityLabel("Smallest city shown")
+        .accessibilityValue("\(SettingsPanel.readout(model.cutoff)) people or more, \(model.cutoffCount.formatted()) places")
+        .accessibilityAdjustableAction { direction in
+            let bars = Double(max(model.histogram.count, 1))
+            let t = AppModel.slider(forPopulation: model.cutoff) + (direction == .increment ? 1 : -1) / bars
+            model.cutoff = AppModel.population(atSlider: min(max(t, 0), 1))
+        }
     }
 }

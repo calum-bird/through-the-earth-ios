@@ -38,6 +38,7 @@ struct SearchControl: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Close search")
                     .transition(.scale(scale: 0.5).combined(with: .opacity))
                 }
             }
@@ -46,13 +47,12 @@ struct SearchControl: View {
             .frame(maxWidth: open ? .infinity : 44, minHeight: 44, maxHeight: 44)
             .glass(Capsule())
             .contentShape(Capsule())
-            .onTapGesture {
-                guard !open else { return }
-                withAnimation(.ui) {
-                    model.settingsOpen = false
-                    model.searchOpen = true
-                }
-            }
+            .onTapGesture { openSearch() }
+            // Closed, the whole capsule is one button; open, its field and close button speak for themselves.
+            .accessibilityElement(children: open ? .contain : .ignore)
+            .accessibilityLabel("Search")
+            .accessibilityAddTraits(open ? [] : .isButton)
+            .accessibilityAction { openSearch() }
 
             if open && !model.results.isEmpty {
                 ScrollView {
@@ -60,6 +60,9 @@ struct SearchControl: View {
                         ForEach(model.results, id: \.self) { i in
                             ResultRow(model: model, index: i)
                                 .onTapGesture { withAnimation(.ui) { model.pickResult(i) } }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction { withAnimation(.ui) { model.pickResult(i) } }
                             if i != model.results.last { Divider().overlay(Color.white.opacity(0.08)) }
                         }
                     }
@@ -74,6 +77,14 @@ struct SearchControl: View {
         .animation(.ui, value: model.results.isEmpty)
         .onChange(of: model.searchOpen) { _, isOpen in
             if !isOpen { fieldFocused = false }
+        }
+    }
+
+    private func openSearch() {
+        guard !open else { return }
+        withAnimation(.ui) {
+            model.settingsOpen = false
+            model.searchOpen = true
         }
     }
 

@@ -53,6 +53,24 @@ struct MapToggle: View {
         }
         .frame(height: height)
         .glass(Capsule())
+        // The bar is drawn and dragged by hand, so VoiceOver gets it as one adjustable control.
+        .accessibilityElement()
+        .accessibilityLabel("Map")
+        .accessibilityValue(mode.spokenName)
+        .accessibilityAdjustableAction { direction in
+            let next = mode.rawValue + (direction == .increment ? 1 : -1)
+            if let m = MapMode(rawValue: next) { mode = m }
+        }
+    }
+}
+
+private extension MapMode {
+    var spokenName: String {
+        switch self {
+        case .none: return "No map"
+        case .coastlines: return "Coastlines only"
+        case .full: return "Full map"
+        }
     }
 }
 
