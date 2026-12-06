@@ -55,6 +55,9 @@ final class OverlayView: UIView {
     private let cityRoot = CALayer()
     private let arrow = CALayer()
     private let focusText = CALayer()
+    /// Where this frame's marks sit that are not ordinary city labels (the focused city or its arrow
+    /// and text, the aim mark), so that country and ocean names give way to them too.
+    private var reserved: [CGRect] = []
     private var focusTextIndex: Int?
     private let crosshair = CALayer()
     private let aimMark = CALayer()
@@ -330,6 +333,7 @@ final class OverlayView: UIView {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
 
+        reserved.removeAll(keepingCapacity: true)
         updateHorizon(cam)
         updateGuess(cam, model: model)
 
@@ -483,7 +487,7 @@ final class OverlayView: UIView {
 
         // Names are decided a little off screen so they are already settled when they slide in.
         let screen = bounds.insetBy(dx: -90, dy: -20)
-        var taken = layout.placed.map { $0.box }
+        var taken = layout.placed.map { $0.box } + reserved
         var shown = Set<Int>()
         for (i, item) in items.enumerated() {
             guard let p = cam.project(enu: item.dir), screen.contains(p) else { continue }
@@ -526,6 +530,7 @@ final class OverlayView: UIView {
                   bounds.insetBy(dx: -40, dy: -40).contains(p) else { return }
             aimMark.isHidden = false
             place(aimMark, CGPoint(x: p.x - aimAnchor.x, y: p.y - aimAnchor.y))
+            reserved.append(aimMark.frame)
         default:
             break
         }
@@ -546,6 +551,8 @@ final class OverlayView: UIView {
             arrow.isHidden = true
             focusText.isHidden = true
             show(city: index, at: p, style: .focus, opacity: LabelStyle.opacity(far: model.far[index]), model: model)
+            reserved.append(CGRect(x: p.x - 16, y: p.y - 16, width: 32, height: 32))
+            reserved.append(LabelStyle.box(at: p, nameWidth: text(for: index, model: model).nameWidth))
             return index
         }
 
@@ -584,6 +591,8 @@ final class OverlayView: UIView {
         origin.x = min(max(origin.x, 8), bounds.width - w - 8)
         focusText.isHidden = false
         place(focusText, CGPoint(x: origin.x - 3, y: origin.y - 3))
+        reserved.append(CGRect(x: tip.x - 14, y: tip.y - 14, width: 28, height: 28))
+        reserved.append(CGRect(x: origin.x, y: origin.y, width: w, height: h))
         return nil
     }
 }
