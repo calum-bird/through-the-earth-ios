@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The only settings: a 16-bar histogram of city sizes and one slider.
+/// The settings: a 16-bar histogram of city sizes with one slider, and switches for what shows in the sky.
 struct SettingsPanel: View {
     @ObservedObject var model: AppModel
 
@@ -28,6 +28,14 @@ struct SettingsPanel: View {
 
             CutoffSlider(model: model)
 
+            VStack(spacing: 0) {
+                Divider().overlay(Color.white.opacity(0.08))
+                SkySwitch(title: "Sun and Moon", systemName: "sun.max.fill", isOn: $model.showsSunAndMoon)
+                Divider().overlay(Color.white.opacity(0.08))
+                SkySwitch(title: "Planets", systemName: "circle.circle.fill", isOn: $model.showsPlanets)
+                Divider().overlay(Color.white.opacity(0.08))
+            }
+
             Credits()
         }
         .padding(16)
@@ -44,6 +52,29 @@ struct SettingsPanel: View {
         if x >= 1_000_000 { return two(x / 1_000_000, "M") }
         if x >= 1_000 { return two(x / 1_000, "k") }
         return "\(p)"
+    }
+}
+
+/// One switch for a group of things drawn in the sky.
+private struct SkySwitch: View {
+    var title: String
+    var systemName: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            HStack(spacing: 10) {
+                Image(systemName: systemName)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.quietGrey)
+                    .frame(width: 20)
+                Text(title)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.white)
+            }
+        }
+        .tint(Color.sliderBlue)
+        .frame(height: 44)
     }
 }
 

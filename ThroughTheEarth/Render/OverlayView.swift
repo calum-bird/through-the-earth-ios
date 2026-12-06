@@ -53,6 +53,11 @@ final class OverlayView: UIView {
     private var letters: [(layer: CALayer, dir: SIMD3<Float>, size: CGSize)] = []
     private let mapRoot = CALayer()
     private let cityRoot = CALayer()
+    private let skyRoot = CALayer()
+    /// The Sun, Moon and planets: a disc and a name each, made the first time one comes into view.
+    private var skyLayers: [SkyBody: (disc: CALayer, name: CALayer)] = [:]
+    /// The lit fraction the Moon's disc was last drawn for.
+    private var moonDrawnFor = -1.0
     private let arrow = CALayer()
     private let focusText = CALayer()
     /// Where this frame's marks sit that are not ordinary city labels (the focused city or its arrow
@@ -72,7 +77,7 @@ final class OverlayView: UIView {
         horizon.backgroundColor = UIColor(white: 1, alpha: 0.44).cgColor
         horizon.bounds = CGRect(x: 0, y: 0, width: 6000, height: 1.5)
         horizon.allowsEdgeAntialiasing = true
-        for l in [horizon, zenith, mapRoot, cityRoot, arrow, focusText, aimMark, crosshair] { layer.addSublayer(l) }
+        for l in [horizon, zenith, mapRoot, skyRoot, cityRoot, arrow, focusText, aimMark, crosshair] { layer.addSublayer(l) }
         buildFurniture()
     }
 
@@ -336,6 +341,7 @@ final class OverlayView: UIView {
         reserved.removeAll(keepingCapacity: true)
         updateHorizon(cam)
         updateGuess(cam, model: model)
+        updateSky(cam, model: model)
 
         guard model.directions.count == model.data.count, !model.directions.isEmpty else { return }
         if version != model.geometryVersion { reset(model: model) }
@@ -511,6 +517,137 @@ final class OverlayView: UIView {
             mapLayers.removeValue(forKey: i)?.removeFromSuperlayer()
         }
         mapShown = shown
+    }
+
+    // MARK: Sky
+
+    /// Disc radius in points. Not to scale: the real Sun and Moon would be about 5 pt across.
+    private static func skyRadius(_ body: SkyBody) -> CGFloat {
+        switch body {
+        case .sun: return 10
+        case .moon: return 9
+        case .jupiter, .saturn: return 5
+        default: return 4
+        }
+    }
+
+    private static func skyColor(_ body: SkyBody) -> UIColor {
+        switch body {
+        case .sun: return UIColor(hex: 0xffd95a)
+        case .moon: return UIColor(white: 0.93, alpha: 1)
+        case .mercury: return UIColor(hex: 0xb9b4ad)
+        case .venus: return UIColor(hex: 0xf5e6b8)
+        case .mars: return UIColor(hex: 0xff8a65)
+        case .jupiter: return UIColor(hex: 0xe6c79c)
+        case .saturn: return UIColor(hex: 0xeadba6)
+        case .uranus: return UIColor(hex: 0xa6e3e9)
+        case .neptune: return UIColor(hex: 0x7ea6ff)
+        }
+    }
+
+    /// A body's disc, centred in a square sprite. The Moon is drawn with its lit side to the right
+    /// and turned on screen to face the Sun.
+    private func skyDisc(_ body: SkyBody, lit: Double) -> (CGImage?, CGSize) {
+        let r = OverlayView.skyRadius(body)
+        let half = body == .sun ? r * 2.2 : r + 5
+        let size = CGSize(width: half * 2, height: half * 2)
+        let color = OverlayView.skyColor(body)
+        let image = render(size) { ctx in
+            ctx.translateBy(x: half, y: half)
+            let disc = CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r)
+            let outline = UIColor.black.withAlphaComponent(0.6).cgColor
+            switch body {
+            case .sun:
+                // A soft glow, so it reads as the Sun and not as one more dot.
+                let glow = [color.withAlphaComponent(0.45).cgColor, color.withAlphaComponent(0).cgColor] as CFArray
+                if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: glow, locations: [0, 1]) {
+                    ctx.drawRadialGradient(g, startCenter: .zero, startRadius: r, endCenter: .zero, endRadius: half, options: [])
+                }
+                ctx.setFillColor(color.cgColor)
+                ctx.fillEllipse(in: disc)
+            case .moon:
+                ctx.setFillColor(UIColor(white: 0.32, alpha: 1).cgColor)
+                ctx.fillEllipse(in: disc)
+                // The lit part: the right-hand limb, closed by the terminator, which is half an ellipse
+                // bulging toward the dark side past half moon and toward the lit side before it.
+                let bulge = r * CGFloat(1 - 2 * lit) * 4 / 3
+                ctx.move(to: CGPoint(x: 0, y: -r))
+                ctx.addArc(center: .zero, radius: r, startAngle: -.pi / 2, endAngle: .pi / 2, clockwise: false)
+                ctx.addCurve(to: CGPoint(x: 0, y: -r), control1: CGPoint(x: bulge, y: r), control2: CGPoint(x: bulge, y: -r))
+                ctx.setFillColor(color.cgColor)
+                ctx.fillPath()
+                ctx.setStrokeColor(outline)
+                ctx.setLineWidth(1)
+                ctx.strokeEllipse(in: disc)
+            default:
+                if body == .saturn {
+                    ctx.setStrokeColor(color.withAlphaComponent(0.9).cgColor)
+                    ctx.setLineWidth(1.2)
+                    ctx.saveGState()
+                    ctx.rotate(by: -0.35)
+                    ctx.strokeEllipse(in: CGRect(x: -r - 4, y: -2, width: 2 * r + 8, height: 4))
+                    ctx.restoreGState()
+                }
+                ctx.setFillColor(color.cgColor)
+                ctx.fillEllipse(in: disc)
+                ctx.setStrokeColor(outline)
+                ctx.setLineWidth(1)
+                ctx.strokeEllipse(in: disc)
+            }
+        }
+        return (image, size)
+    }
+
+    /// The Sun, Moon and planets where they really are: in the sky, or through the ground beneath it.
+    private func updateSky(_ cam: ViewCamera, model: AppModel) {
+        var seen = Set<SkyBody>()
+        // During a round the screen is bare but for the crosshair.
+        let marks = model.hidesCities ? [] : model.sky
+        let sun = model.sky.first { $0.body == .sun }?.direction
+        for (body, direction) in marks {
+            guard let p = cam.project(enu: direction), bounds.insetBy(dx: -30, dy: -30).contains(p) else { continue }
+            seen.insert(body)
+            if skyLayers[body] == nil {
+                let disc = CALayer(), name = CALayer()
+                let text = NSAttributedString(string: body.name, attributes: [
+                    .font: UIFont.systemFont(ofSize: body.isPlanet ? 11 : 13, weight: .semibold),
+                    .foregroundColor: UIColor(white: 1, alpha: body.isPlanet ? 0.85 : 1)])
+                let (image, size) = textSprite(text)
+                setImage(name, image, size)
+                skyRoot.addSublayer(disc)
+                skyRoot.addSublayer(name)
+                skyLayers[body] = (disc, name)
+                if body == .moon { moonDrawnFor = -1 }
+            }
+            guard let layers = skyLayers[body] else { continue }
+            if layers.disc.contents == nil || (body == .moon && abs(model.moonLitFraction - moonDrawnFor) > 0.02) {
+                let (image, size) = skyDisc(body, lit: model.moonLitFraction)
+                setImage(layers.disc, image, size)
+                layers.disc.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+                if body == .moon { moonDrawnFor = model.moonLitFraction }
+            }
+            layers.disc.position = p
+            if body == .moon, let sun {
+                // Turn the lit side toward the Sun: the way to it across the sky, as it lies on screen.
+                let m = cam.toDevice(direction), s = cam.toDevice(sun)
+                let toward = s - simd_dot(s, m) * m
+                layers.disc.transform = CATransform3DMakeRotation(CGFloat(atan2(-toward.y, toward.x)), 0, 0, 1)
+            }
+            let r = OverlayView.skyRadius(body), size = layers.name.bounds.size
+            let origin = CGPoint(x: p.x - size.width / 2, y: p.y + r)
+            place(layers.name, origin)
+            // A little fainter when it is on the far side of the ground.
+            let opacity: Float = direction.z < 0 ? 0.7 : 1
+            layers.disc.opacity = opacity
+            layers.name.opacity = opacity
+            reserved.append(CGRect(x: p.x - r - 2, y: p.y - r - 2, width: 2 * r + 4, height: 2 * r + 4))
+            reserved.append(CGRect(origin: origin, size: size))
+        }
+        for (body, layers) in skyLayers where !seen.contains(body) {
+            layers.disc.removeFromSuperlayer()
+            layers.name.removeFromSuperlayer()
+            skyLayers[body] = nil
+        }
     }
 
     // MARK: Guessing game

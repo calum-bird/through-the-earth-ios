@@ -39,6 +39,7 @@ final class ViewportView: UIView {
         var mapLines: CGFloat
         var guess: GuessState?
         var aimBelowHorizon: Bool
+        var skyVersion: Int
     }
     private var optics = (imageSize: CameraController.fallbackImage, fovDegrees: CameraController.fallbackFOV)
 
@@ -144,7 +145,7 @@ final class ViewportView: UIView {
         let state = DrawnState(mapMode: mapMode, geometryVersion: model.geometryVersion, cutoffCount: model.cutoffCount,
                                selected: model.selected, focused: model.focused, size: bounds.size, focal: focal,
                                mapFill: mapFill, mapLines: mapLines, guess: model.guess,
-                               aimBelowHorizon: model.aimBelowHorizon)
+                               aimBelowHorizon: model.aimBelowHorizon, skyVersion: model.skyVersion)
         guard following || state != lastDrawn || overlay.isAnimating else { return }
         lastDrawn = state
         PerfMonitor.shared.redraws += 1
