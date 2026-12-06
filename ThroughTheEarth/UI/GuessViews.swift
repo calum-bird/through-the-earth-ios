@@ -28,15 +28,24 @@ struct DifficultyMenu: View {
                 .buttonStyle(.plain)
             }
         }
-        .frame(width: 250)
+        .frame(width: 270)
         .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 
-/// Top left during a round: the city to find, and where in the world that name belongs.
+/// Top left during a round: the city to find and, depending on the level, its region and country.
 struct GuessPrompt: View {
     @ObservedObject var model: AppModel
     var index: Int
+
+    /// "🇯🇵 Kanagawa, Japan", or as much of it as the level gives away. Once the guess is locked in
+    /// there is nothing left to hide.
+    private var place: String? {
+        var level = (region: true, country: true)
+        if case .aiming = model.guess { level = (model.difficulty.namesRegion, model.difficulty.namesCountry) }
+        if level.country { return "\(flagEmoji(model.data.country[index])) \(model.subtitle(index))" }
+        return level.region ? model.regionName(index) : nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -47,9 +56,12 @@ struct GuessPrompt: View {
             Text(model.data.names[index])
                 .font(.system(size: 21, weight: .semibold))
                 .foregroundStyle(.white)
-            Text("\(flagEmoji(model.data.country[index])) \(model.subtitle(index))")
-                .font(.system(size: 14))
-                .foregroundStyle(Color.quietGrey)
+            if let place {
+                Text(place)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color.quietGrey)
+                    .transition(.opacity)
+            }
         }
         .lineLimit(1)
         .padding(.horizontal, 14)

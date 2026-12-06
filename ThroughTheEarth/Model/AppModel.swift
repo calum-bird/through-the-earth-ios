@@ -453,10 +453,15 @@ final class AppModel: ObservableObject {
     }
 
     func subtitle(_ index: Int) -> String {
-        let cc = data.country[index]
-        let country = regions.countryName(cc)
-        if let r = regions.regionName(cc, data.admin1[index]), r != data.names[index] { return "\(r), \(country)" }
+        let country = regions.countryName(data.country[index])
+        if let r = regionName(index) { return "\(r), \(country)" }
         return country
+    }
+
+    /// The state or province a place is in, unless it is unknown or only repeats the place's own name.
+    func regionName(_ index: Int) -> String? {
+        guard let r = regions.regionName(data.country[index], data.admin1[index]), r != data.names[index] else { return nil }
+        return r
     }
 
     /// One line for the settings panel saying where the GPS fix came from.
