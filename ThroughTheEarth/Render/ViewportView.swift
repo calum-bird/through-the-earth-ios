@@ -156,6 +156,8 @@ final class ViewportView: UIView {
         globe.lines = mapLines
         overlay.mapLabelAmount = mapFill
         globe.setGlobe(model.globe, frame: model.localFrame, version: model.geometryVersion)
+        // During a round the screen is bare but for the crosshair, stars included.
+        globe.setStars(model.stars, toLocal: model.hidesCities ? nil : model.starsToLocal)
         globe.render()
 
         overlay.camera = cam

@@ -33,4 +33,4 @@ Xcode Cloud generates the project the same way, in `ci_scripts/ci_post_clone.sh`
 
 `python3 tools/build_data.py <raw-dir> ThroughTheEarth/Data` rebuilds the bundled data; see the script for sources.
 
-Places from [GeoNames](https://www.geonames.org/) (CC BY 4.0). Map from [Natural Earth](https://www.naturalearthdata.com/) (public domain).
+Places from [GeoNames](https://www.geonames.org/) (CC BY 4.0). Map from [Natural Earth](https://www.naturalearthdata.com/) (public domain). Stars and constellations from [d3-celestial](https://github.com/ofrohn/d3-celestial) (BSD 3-Clause).

@@ -21,6 +21,9 @@ final class GlobeView: MTKView {
     var lines: CGFloat = 1
 
     private var geometry: GlobeGeometry?
+    private var stars = StarData()
+    /// Turns a star's catalogue direction into east, north, up; nil when no stars are drawn.
+    private var starsToLocal: simd_float3x3?
 
     // MARK: Colours
 
@@ -30,6 +33,9 @@ final class GlobeView: MTKView {
     static let border = UIColor(white: 1, alpha: 0.3)
     static let axis = UIColor(white: 1, alpha: 0.55)
     static let core = UIColor(red: 1, green: 0.55, blue: 0.30, alpha: 1)
+    static let constellation = UIColor(red: 0.62, green: 0.74, blue: 1, alpha: 0.34)
+    /// Star colours from blue-white through white and yellow to orange.
+    static let starTints = [UIColor(hex: 0xc4d8ff), UIColor(white: 1, alpha: 1), UIColor(hex: 0xfff1d0), UIColor(hex: 0xffc994)]
 
     // MARK: Metal state
 
@@ -85,6 +91,11 @@ final class GlobeView: MTKView {
         guard let frame else { geometry = nil; return }
         if geometry?.version == version { return }
         geometry = GlobeGeometry(globe: globe, frame: frame, version: version)
+    }
+
+    func setStars(_ stars: StarData, toLocal: simd_float3x3?) {
+        if self.stars.stars.count != stars.stars.count { self.stars = stars }
+        starsToLocal = toLocal
     }
 
     private func buildPipelines() {
@@ -146,7 +157,7 @@ final class GlobeView: MTKView {
               let enc = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
 
         let fillAmount = Float(fill), lineAmount = Float(lines)
-        if let cam = camera, let g = geometry, fillAmount > 0.01 || lineAmount > 0.01 {
+        if let cam = camera, let g = geometry, fillAmount > 0.01 || lineAmount > 0.01 || starsToLocal != nil {
             let shapes = build(cam: cam, g: g, fill: fillAmount, lines: lineAmount)
             if let buffer = upload() {
                 var u = Uniforms()
@@ -156,31 +167,32 @@ final class GlobeView: MTKView {
                 enc.setVertexBuffer(buffer, offset: 0, index: 0)
                 enc.setCullMode(.none)
 
-                func send(_ color: UIColor, alpha: Float, belowHorizon: Bool = false) {
+                /// `horizon`: 0 draws everywhere, 1 only below the horizon, 2 only above it.
+                func send(_ color: UIColor, alpha: Float, horizon: Float = 0) {
                     var r: CGFloat = 0, gr: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
                     color.getRed(&r, green: &gr, blue: &b, alpha: &a)
                     let pa = Float(a) * alpha
                     u.color = SIMD4(Float(r) * pa, Float(gr) * pa, Float(b) * pa, pa)
-                    u.up.w = belowHorizon ? 1 : 0
+                    u.up.w = horizon
                     enc.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
                     enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
                 }
-                func cover(_ color: UIColor, alpha: Float, test: MTLDepthStencilState, belowHorizon: Bool = false) {
-                    send(color, alpha: alpha, belowHorizon: belowHorizon)
+                func cover(_ color: UIColor, alpha: Float, test: MTLDepthStencilState, horizon: Float = 0) {
+                    send(color, alpha: alpha, horizon: horizon)
                     enc.setRenderPipelineState(coverPipeline)
                     enc.setDepthStencilState(test)
                     enc.setStencilReferenceValue(0)
                     enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
                 }
                 /// Mark the shapes in the stencil, then colour the marked pixels once.
-                func paint(_ range: Range<Int>, how: MTLDepthStencilState, _ color: UIColor, alpha: Float) {
+                func paint(_ range: Range<Int>, how: MTLDepthStencilState, _ color: UIColor, alpha: Float, horizon: Float = 0) {
                     guard !range.isEmpty, alpha > 0.004 else { return }
-                    send(color, alpha: alpha)
+                    send(color, alpha: alpha, horizon: horizon)
                     enc.setRenderPipelineState(stencilPipeline)
                     enc.setDepthStencilState(how)
                     enc.setStencilReferenceValue(1)
                     enc.drawPrimitives(type: .triangle, vertexStart: range.lowerBound, vertexCount: range.count)
-                    cover(color, alpha: alpha, test: whereMarked)
+                    cover(color, alpha: alpha, test: whereMarked, horizon: horizon)
                 }
                 func direct(_ range: Range<Int>, _ color: UIColor, alpha: Float) {
                     guard !range.isEmpty, alpha > 0.004 else { return }
@@ -190,9 +202,15 @@ final class GlobeView: MTKView {
                     enc.drawPrimitives(type: .triangle, vertexStart: range.lowerBound, vertexCount: range.count)
                 }
 
+                // The stars go down first, so the map lies over the ones beneath the ground. The figures
+                // and names stop at the horizon; under it they would tangle with coasts and borders.
+                paint(shapes.constellations, how: markStencil, GlobeView.constellation, alpha: 1, horizon: 2)
+                for (range, group) in shapes.stars {
+                    direct(range, GlobeView.starTints[group.tint], alpha: group.alpha)
+                }
                 if fillAmount > 0.01 {
                     // Ocean everywhere below the horizon, then land over it.
-                    cover(GlobeView.ocean, alpha: fillAmount, test: ignoreStencil, belowHorizon: true)
+                    cover(GlobeView.ocean, alpha: fillAmount, test: ignoreStencil, horizon: 1)
                     paint(shapes.land, how: flipStencil, GlobeView.land, alpha: fillAmount)
                 }
                 paint(shapes.coast, how: markStencil, GlobeView.coast, alpha: lineAmount)
@@ -230,6 +248,8 @@ final class GlobeView: MTKView {
 
     private struct Shapes {
         var land = 0..<0, coast = 0..<0, lakeShores = 0..<0, borders = 0..<0, axis = 0..<0, poles = 0..<0, core = 0..<0
+        var constellations = 0..<0
+        var stars: [(Range<Int>, StarData.Group)] = []
     }
 
     /// Clip and project everything for this camera into `verts`, as triangles in screen points.
@@ -279,8 +299,7 @@ final class GlobeView: MTKView {
         func strokeRing(_ ring: [SIMD3<Float>], width: Float) {
             if let last = ring.last { stroke(ring, from: last, width: width) }
         }
-        func disc(_ c: SIMD2<Float>, radius: Float, inner: Float = 0) {
-            let n = 24
+        func disc(_ c: SIMD2<Float>, radius: Float, inner: Float = 0, sides n: Int = 24) {
             for k in 0..<n {
                 let a0 = Float(k) / Float(n) * 2 * .pi, a1 = Float(k + 1) / Float(n) * 2 * .pi
                 let d0 = SIMD2(cos(a0), sin(a0)), d1 = SIMD2(cos(a1), sin(a1))
@@ -302,6 +321,36 @@ final class GlobeView: MTKView {
             return SIMD2(Float(p.x), Float(p.y))
         }
 
+        if let toLocal = starsToLocal {
+            // Stars keep their places against each other, so one matrix carries them all to the screen.
+            let toDevice = m * toLocal
+            shapes.constellations = range {
+                for line in stars.lines {
+                    guard var a = line.first.map({ toDevice * $0 }) else { continue }
+                    for v in line.dropFirst() {
+                        let b = toDevice * v
+                        if let (c0, c1, _, _) = Clip.segment(a, b, planes: planes) { quad(project(c0), project(c1), width: 0.8) }
+                        a = b
+                    }
+                }
+            }
+            let reach = SIMD2(Float(bounds.width), Float(bounds.height)) + 4
+            stars.stars.withUnsafeBufferPointer { units in
+                for group in stars.groups {
+                    let r = range {
+                        for i in group.stars {
+                            let d = toDevice * units[i]
+                            guard d.z < -1e-3 else { continue }
+                            let p = project(d)
+                            if p.x > -4, p.y > -4, p.x < reach.x, p.y < reach.y {
+                                disc(p, radius: group.radius, sides: group.radius > 1.4 ? 12 : 6)
+                            }
+                        }
+                    }
+                    if !r.isEmpty { shapes.stars.append((r, group)) }
+                }
+            }
+        }
         if fill > 0.01 {
             shapes.land = range {
                 for (i, ring) in g.land.enumerated() where i != g.homeLand { fillRing(ring) }

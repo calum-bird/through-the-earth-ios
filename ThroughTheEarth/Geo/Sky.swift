@@ -22,6 +22,30 @@ enum SkyBody: Int, CaseIterable {
     var isPlanet: Bool { self != .sun && self != .moon }
 }
 
+/// The groups of things in the sky that settings can switch on and off.
+enum SkyLayer: String, CaseIterable {
+    case sun, moon, planets, stars
+
+    var title: String {
+        switch self {
+        case .sun: return "Sun"
+        case .moon: return "Moon"
+        case .planets: return "Planets"
+        case .stars: return "Stars and constellations"
+        }
+    }
+
+    /// Whether a layer is drawn. Until the user chooses, the Sun always is, and the rest only at night,
+    /// when they can be seen; once the user has switched a layer on or off, that choice stands.
+    func isShown(choice: Bool?, night: Bool) -> Bool {
+        choice ?? (self == .sun || night)
+    }
+}
+
+extension SkyBody {
+    var layer: SkyLayer { self == .sun ? .sun : self == .moon ? .moon : .planets }
+}
+
 /// Where the sky's bodies are, to about a tenth of a degree: a fifth of the Moon's width, and far
 /// finer than a phone's compass. Checked against JPL Horizons for 2019, 2026 and 2031.
 ///
@@ -31,33 +55,70 @@ enum Sky {
     /// Where a body is at a moment, as a point in the Earth's own frame (x through 0°,0°; z through the
     /// North Pole), in Earth radii. Everything but the Moon is put far enough away not to matter.
     static func position(of body: SkyBody, at date: Date) -> SIMD3<Double> {
-        let days = date.timeIntervalSince1970 / 86_400 + 2_440_587.5 - 2_451_545.0   // since J2000, by the clock
-        let t = (days + 69.2 / 86_400) / 36_525                                       // centuries, in uniform time
-
+        let (days, t) = clock(date)
         // Ecliptic coordinates of date, seen from the Earth's centre.
-        var p: SIMD3<Double>
-        if body == .moon {
-            p = moon(t)
-        } else {
-            let earth = heliocentric(Sky.earth, t)
-            let v = (body == .sun ? .zero : heliocentric(Sky.orbits[body]!, t)) - earth
-            // The orbits are given against the equinox of 2000; turn them to today's.
-            let precession = radians(1.396971 * t + 0.0003086 * t * t)
-            p = simd_normalize(rotateZ(v, by: precession)) * 1e9
-        }
+        if body == .moon { return eclipticToEarth(moon(t), days, t) }
+        return eclipticToEarth(simd_normalize(precess(j2000Ecliptic(of: body, t), t)) * 1e9, days, t)
+    }
 
-        // Tilt from the ecliptic to the equator, then turn with the Earth.
-        let tilt = radians(23.439291 - 0.0130042 * t)
-        p = SIMD3(p.x, p.y * cos(tilt) - p.z * sin(tilt), p.y * sin(tilt) + p.z * cos(tilt))
+    /// Turns a direction against the stars (the equator and equinox of 2000, as star catalogues give)
+    /// into the Earth's own frame at a moment. The stars are far enough that where you stand changes nothing.
+    static func starsToEarth(at date: Date) -> simd_double3x3 {
+        let (days, t) = clock(date)
+        func turn(_ v: SIMD3<Double>) -> SIMD3<Double> {
+            eclipticToEarth(precess(rotateX(v, by: -radians(tiltIn2000)), t), days, t)
+        }
+        return simd_double3x3(columns: (turn(SIMD3(1, 0, 0)), turn(SIMD3(0, 1, 0)), turn(SIMD3(0, 0, 1))))
+    }
+
+    /// Turns a direction against the stars into east, north, up for a place on the Earth.
+    static func starsToLocal(at date: Date, frame: LocalFrame) -> simd_double3x3 {
+        simd_double3x3(rows: [frame.east, frame.north, frame.up]) * starsToEarth(at: date)
+    }
+
+    /// The direction to the Sun or a planet from the Earth's centre, against the stars as catalogues give them.
+    static func catalogueDirection(of body: SkyBody, at date: Date) -> SIMD3<Double> {
+        precondition(body != .moon)
+        return rotateX(simd_normalize(j2000Ecliptic(of: body, clock(date).t)), by: radians(tiltIn2000))
+    }
+
+    // MARK: Frames
+
+    private static let tiltIn2000 = 23.439291
+
+    /// Days since the start of 2000 by the clock, and centuries since then in uniform time.
+    private static func clock(_ date: Date) -> (days: Double, t: Double) {
+        let days = date.timeIntervalSince1970 / 86_400 + 2_440_587.5 - 2_451_545.0
+        return (days, (days + 69.2 / 86_400) / 36_525)
+    }
+
+    /// The Sun or a planet from the Earth's centre, in au, against the ecliptic and equinox of 2000.
+    private static func j2000Ecliptic(of body: SkyBody, _ t: Double) -> SIMD3<Double> {
+        (body == .sun ? .zero : heliocentric(Sky.orbits[body]!, t)) - heliocentric(Sky.earth, t)
+    }
+
+    /// The equinox drifts along the ecliptic by 1.4° a century; turn a direction from 2000's to today's.
+    private static func precess(_ v: SIMD3<Double>, _ t: Double) -> SIMD3<Double> {
+        rotateZ(v, by: radians(1.396971 * t + 0.0003086 * t * t))
+    }
+
+    /// Tilt from the ecliptic of date to the equator, then turn with the Earth.
+    private static func eclipticToEarth(_ p: SIMD3<Double>, _ days: Double, _ t: Double) -> SIMD3<Double> {
         let siderealTime = radians((280.46061837 + 360.98564736629 * days + 0.000387933 * t * t)
             .truncatingRemainder(dividingBy: 360))
-        return rotateZ(p, by: -siderealTime)
+        return rotateZ(rotateX(p, by: radians(tiltIn2000 - 0.0130042 * t)), by: -siderealTime)
     }
 
     /// The direction to a body from a place on the Earth, as a unit vector in east, north, up.
     /// The Moon is close enough that where you stand shifts it by up to a degree; this allows for that.
     static func direction(of body: SkyBody, at date: Date, frame: LocalFrame) -> SIMD3<Double> {
         simd_normalize(frame.direction(to: position(of: body, at: date)))
+    }
+
+    /// Night runs from sunset to sunrise: the Sun's upper edge below a level horizon, allowing for the
+    /// half degree by which the air lifts it. That puts its centre 0.833° down.
+    static func isNight(sun direction: SIMD3<Double>) -> Bool {
+        direction.z < -sin(radians(0.833))
     }
 
     /// How much of the Moon's face is lit, from 0 (new) to 1 (full).
@@ -130,6 +191,10 @@ enum Sky {
     }
 
     private static func radians(_ degrees: Double) -> Double { degrees * .pi / 180 }
+
+    private static func rotateX(_ v: SIMD3<Double>, by angle: Double) -> SIMD3<Double> {
+        SIMD3(v.x, v.y * cos(angle) - v.z * sin(angle), v.y * sin(angle) + v.z * cos(angle))
+    }
 
     private static func rotateZ(_ v: SIMD3<Double>, by angle: Double) -> SIMD3<Double> {
         SIMD3(v.x * cos(angle) - v.y * sin(angle), v.x * sin(angle) + v.y * cos(angle), v.z)

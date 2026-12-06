@@ -5,7 +5,7 @@ using namespace metal;
 struct Uniforms {
     float4 color;   // premultiplied
     float4 view;    // centre x, centre y, focal length (all in points), pixels per point
-    float4 up;      // xyz: the zenith in the phone's frame; w: 1 = draw only below the horizon
+    float4 up;      // xyz: the zenith in the phone's frame; w: 1 = draw only below the horizon, 2 = only above
     float4 size;    // view width and height in points
 };
 
@@ -44,7 +44,8 @@ fragment float4 shade(VOut in [[stage_in]], constant Uniforms &u [[buffer(0)]]) 
     float s = dot(u.up.xyz, d);                 // sine of the elevation
     float edge = 1.0;
     if (u.up.w > 0.5) {
-        edge = clamp(-s / max(fwidth(s), 1e-6), 0.0, 1.0);   // soft cut at the horizon
+        float side = u.up.w > 1.5 ? s : -s;
+        edge = clamp(side / max(fwidth(s), 1e-6), 0.0, 1.0);   // soft cut at the horizon
         if (edge <= 0.0) discard_fragment();
     }
     float km = 2.0 * asin(clamp(-s, 0.0, 1.0)) * 6371.0;

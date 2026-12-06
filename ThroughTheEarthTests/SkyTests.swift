@@ -37,6 +37,54 @@ final class SkyTests: XCTestCase {
         }
     }
 
+    /// A planet's direction worked out the way a star's is (from its place against the stars, through the
+    /// one matrix) must agree with the direction that was checked against Horizons.
+    func testStarsTurnWithTheSameSkyAsThePlanets() {
+        let frame = LocalFrame(lat: 49, lon: -123)
+        for when in ["2019-01-21T05:12", "2026-12-06T12:00", "2040-08-15T22:40"] {
+            let turn = Sky.starsToLocal(at: date(when), frame: frame)
+            for body in [SkyBody.sun, .venus, .jupiter, .neptune] {
+                let asStar = turn * Sky.catalogueDirection(of: body, at: date(when))
+                let off = centralAngle(asStar, Sky.direction(of: body, at: date(when), frame: frame)) * 180 / .pi
+                XCTAssertLessThan(off, 0.01, "\(body.name) at \(when) is \(off)° out")
+            }
+        }
+    }
+
+    func testOnlyTheSunShowsByDayUntilTheUserChooses() {
+        for layer in SkyLayer.allCases {
+            XCTAssertEqual(layer.isShown(choice: nil, night: false), layer == .sun)
+            XCTAssertTrue(layer.isShown(choice: nil, night: true))
+            // A choice stands whatever the hour.
+            for night in [false, true] {
+                XCTAssertTrue(layer.isShown(choice: true, night: night))
+                XCTAssertFalse(layer.isShown(choice: false, night: night))
+            }
+        }
+    }
+
+    func testNightIsFromSunsetToSunrise() {
+        // Greenwich, 21 June 2026: the Sun sets at 20:21 UTC and rises at 03:43.
+        let frame = LocalFrame(lat: 51.4779, lon: 0)
+        func night(_ when: String) -> Bool { Sky.isNight(sun: Sky.direction(of: .sun, at: date(when), frame: frame)) }
+        XCTAssertFalse(night("2026-06-21T20:15"))
+        XCTAssertTrue(night("2026-06-21T20:27"))
+        XCTAssertTrue(night("2026-06-21T03:37"))
+        XCTAssertFalse(night("2026-06-21T03:49"))
+    }
+
+    func testBundledStarsLoad() {
+        let stars = StarData.load()
+        XCTAssertEqual(stars.stars.count, 1_627)
+        XCTAssertEqual(stars.groups.reduce(0) { $0 + $1.stars.count }, stars.stars.count)
+        XCTAssertEqual(stars.labels.filter { !$0.isStar }.count, 89)
+        XCTAssertEqual(stars.labels.first?.name, "Sirius")
+        // Sirius: right ascension 101.29°, declination −16.72°.
+        let sirius = SIMD3<Float>(unitVector(lat: -16.716, lon: 101.287))
+        XCTAssertTrue(stars.stars.contains { simd_distance($0, sirius) < 1e-4 })
+        XCTAssertTrue(stars.lines.allSatisfy { $0.count >= 2 })
+    }
+
     func testTheMoonIsFullDuringALunarEclipseAndDarkDuringASolarOne() {
         // Mid-eclipse of the total lunar eclipse of 21 January 2019, and of the total solar eclipse of 8 April 2024.
         XCTAssertGreaterThan(Sky.moonLitFraction(at: date("2019-01-21T05:12")), 0.999)
