@@ -77,13 +77,14 @@ enum GuessGame {
 
     static let rounds = 5
     static let maxPoints = 100
-    /// A miss this small scores full marks: about what the compass and a steady hand allow.
-    static let fullMarksKm = 100.0
+    /// A miss this small scores full marks. For a city 8,000 km away it is roughly the crosshair's ring,
+    /// so a city inside the ring is a perfect guess; 100 km asked for more than a hand can hold.
+    static let fullMarksKm = 250.0
     /// A miss this large scores nothing.
     static let zeroKm = 5_000.0
 
-    /// Points fall with the logarithm of the miss, so halving it is always worth the same 18 points:
-    /// 100 km or less scores 100, 250 km 77, 500 km 59, 1,000 km 41, 2,500 km 18, 5,000 km or more 0.
+    /// Points fall with the logarithm of the miss, so halving it is always worth the same 23 points:
+    /// 250 km or less scores 100, 500 km 77, 1,000 km 54, 2,500 km 23, 5,000 km or more 0.
     /// The right country scores well; the right continent does not.
     static func points(missKm: Double) -> Int {
         let t = log(max(missKm, fullMarksKm) / fullMarksKm) / log(zeroKm / fullMarksKm)
