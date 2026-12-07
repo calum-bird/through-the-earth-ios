@@ -698,7 +698,7 @@ final class OverlayView: UIView {
     private func updateSky(_ cam: ViewCamera, model: AppModel) {
         var seen = Set<SkyBody>()
         // During a round the screen is bare but for the crosshair.
-        let marks = model.hidesCities ? [] : model.sky
+        let marks = model.hidesSky ? [] : model.sky
         let sun = model.sunDirection
         for (body, direction) in marks {
             guard let p = cam.project(enu: direction), bounds.insetBy(dx: -30, dy: -30).contains(p) else { continue }
@@ -750,7 +750,7 @@ final class OverlayView: UIView {
     /// A name that would sit on another mark is left out; the stars' own come first.
     private func updateStarNames(_ cam: ViewCamera, model: AppModel) {
         var seen = Set<Int>()
-        if let toLocal = model.starsToLocal, !model.hidesCities {
+        if let toLocal = model.starsToLocal, !model.hidesSky {
             let toDevice = cam.enuToDevice * toLocal
             let up = cam.upInDevice
             let screen = bounds.insetBy(dx: -40, dy: -12)

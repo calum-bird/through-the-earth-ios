@@ -35,6 +35,9 @@ struct SettingsPanel: View {
                     // night and day. Touching it saves the choice.
                     SkySwitch(title: layer.title, systemName: SettingsPanel.symbol(layer),
                               isOn: Binding(get: { model.shows(layer) }, set: { model.setShows(layer, $0) }))
+                        // Night mode shows the whole night sky, so those switches are held on.
+                        .disabled(model.forcesOn(layer))
+                        .opacity(model.forcesOn(layer) ? 0.5 : 1)
                 }
                 Divider().overlay(Color.white.opacity(0.08))
             }

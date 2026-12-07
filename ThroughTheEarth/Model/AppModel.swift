@@ -5,7 +5,8 @@ import QuartzCore
 import simd
 
 enum MapMode: Int, CaseIterable {
-    case none, coastlines, full
+    /// `night` clears the Earth away, cities and all, and shows the whole sky.
+    case none, coastlines, full, night
 }
 
 /// Everything the screen shows that is not sensor state: the data, the user's choices,
@@ -35,7 +36,13 @@ final class AppModel: ObservableObject {
 
     // MARK: Choices
     @Published var mapMode: MapMode {
-        didSet { UserDefaults.standard.set(mapMode.rawValue, forKey: "mapMode") }
+        didSet {
+            UserDefaults.standard.set(mapMode.rawValue, forKey: "mapMode")
+            guard (mapMode == .night) != (oldValue == .night) else { return }
+            // A card or a focus left over from the map would be for a city that is no longer drawn.
+            if mapMode == .night { selected = nil; focused = nil }
+            refreshSky()
+        }
     }
     /// Nothing below this population is drawn, however close.
     @Published var cutoff: Int {
@@ -122,7 +129,13 @@ final class AppModel: ObservableObject {
 
     private static func key(_ layer: SkyLayer) -> String { "shows.\(layer.rawValue)" }
 
-    func shows(_ layer: SkyLayer) -> Bool { layer.isShown(choice: skyChoices[layer], night: isNight) }
+    /// Night mode shows the whole night sky whatever the switches say; the Sun keeps its own switch.
+    func shows(_ layer: SkyLayer) -> Bool {
+        (mapMode == .night && layer != .sun) || layer.isShown(choice: skyChoices[layer], night: isNight)
+    }
+
+    /// Whether night mode is holding a layer's switch on.
+    func forcesOn(_ layer: SkyLayer) -> Bool { mapMode == .night && layer != .sun }
 
     /// The user's own choice for a layer, which is remembered and overrides its default from then on.
     func setShows(_ layer: SkyLayer, _ on: Bool) {
@@ -327,10 +340,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    var hidesCities: Bool {
+    /// While aiming the screen is bare but for the crosshair.
+    var hidesSky: Bool {
         if case .aiming = guess { return true }
         return false
     }
+
+    /// Night mode leaves only a city that was searched for.
+    var hidesCities: Bool { hidesSky || shownMapMode == .night }
 
     func toggleGuessMenu() {
         if guess == .choosing {
