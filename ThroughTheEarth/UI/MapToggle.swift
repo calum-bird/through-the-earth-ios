@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// A full-width tab bar along the bottom: no map, coastlines only, full map.
-/// Tap a tab, or swipe along the bar and the highlight follows your finger.
+/// A full-width tab bar along the bottom: no map, coastlines only, full map, night sky.
+/// Tap a tab, or take hold of the highlight and slide it along.
 struct MapToggle: View {
     @Binding var mode: MapMode
     /// Left edge of the highlight while a finger is down, in points.
     @State private var dragX: CGFloat?
+    /// Where the highlight sat when the finger came down; it moves from there by as far as the finger does.
+    @State private var anchor: CGFloat = 0
     @State private var haptic = UISelectionFeedbackGenerator()
 
     private let height: CGFloat = 52
@@ -15,6 +17,7 @@ struct MapToggle: View {
         GeometryReader { geo in
             let modes = MapMode.allCases
             let segment = (geo.size.width - 2 * pad) / CGFloat(modes.count)
+            let last = segment * CGFloat(modes.count - 1)
             let x = dragX ?? CGFloat(mode.rawValue) * segment
             ZStack(alignment: .leading) {
                 Capsule()
@@ -33,21 +36,38 @@ struct MapToggle: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { g in
-                        if dragX == nil { haptic.prepare() }
-                        let fingerX = g.location.x - pad
-                        let moved = abs(g.translation.width) > 6
-                        // A tap jumps; a swipe carries the highlight with the finger.
-                        withAnimation(moved ? .interactiveSpring(response: 0.18, dampingFraction: 0.9) : .ui) {
-                            dragX = min(max(fingerX - segment / 2, 0), segment * CGFloat(modes.count - 1))
-                        }
-                        let index = min(max(Int(fingerX / segment), 0), modes.count - 1)
-                        if modes[index] != mode {
+                        func pick(_ index: Int) {
+                            guard modes[index] != mode else { return }
                             haptic.selectionChanged()
                             withAnimation(.ui) { mode = modes[index] }
                         }
+                        guard dragX != nil else {
+                            // Finger down: the highlight goes to the tab under it, and rests exactly where
+                            // it will stay, so a tap is one movement with nothing to settle afterwards.
+                            haptic.prepare()
+                            let index = min(max(Int((g.startLocation.x - pad) / segment), 0), modes.count - 1)
+                            anchor = CGFloat(index) * segment
+                            withAnimation(.ui) { dragX = anchor }
+                            pick(index)
+                            return
+                        }
+                        // A slide: the highlight keeps its place under the finger, and the mode is
+                        // whichever tab most of it covers.
+                        let next = min(max(anchor + g.translation.width, 0), last)
+                        guard next != dragX else { return }
+                        withAnimation(.interactiveSpring(response: 0.12, dampingFraction: 0.92)) { dragX = next }
+                        pick(Int((next / segment).rounded()))
                     }
-                    .onEnded { _ in
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) { dragX = nil }
+                    .onEnded { g in
+                        // A flick carries on to the tab it was heading for.
+                        if abs(g.translation.width) > 10 {
+                            let landing = min(max(anchor + g.predictedEndTranslation.width, 0), last)
+                            let index = Int((landing / segment).rounded())
+                            if modes[index] != mode { haptic.selectionChanged() }
+                            withAnimation(.ui) { mode = modes[index]; dragX = nil }
+                        } else {
+                            withAnimation(.ui) { dragX = nil }
+                        }
                     }
             )
         }
@@ -70,12 +90,13 @@ private extension MapMode {
         case .none: return "No map"
         case .coastlines: return "Coastlines only"
         case .full: return "Full map"
+        case .night: return "Night sky"
         }
     }
 }
 
-/// A globe for each map mode: struck through (no map), outlined (coastlines only), solid (full map).
-/// The active one is white; the others are a quiet blue-grey.
+/// A globe for each map mode: struck through (no map), outlined (coastlines only), solid (full map);
+/// and a crescent moon with a star for the night sky. The active one is white; the others are a quiet blue-grey.
 struct MapModeIcon: View {
     var mode: MapMode
     var active: Bool
@@ -121,6 +142,27 @@ struct MapModeIcon: View {
                     g.blendMode = .destinationOut
                     g.stroke(grid, with: .color(.black), style: StrokeStyle(lineWidth: line * 0.85, lineCap: .round, lineJoin: .round))
                 }
+            case .night:
+                // A crescent: a disc with a bite taken out of its upper right.
+                ctx.drawLayer { g in
+                    let m = r * 0.92
+                    let moon = CGPoint(x: c.x - r * 0.12, y: c.y + r * 0.12)
+                    g.fill(Path(ellipseIn: CGRect(x: moon.x - m, y: moon.y - m, width: 2 * m, height: 2 * m)), with: .color(tint))
+                    g.blendMode = .destinationOut
+                    let bite = CGPoint(x: moon.x + m * 0.48, y: moon.y - m * 0.48)
+                    g.fill(Path(ellipseIn: CGRect(x: bite.x - m * 0.84, y: bite.y - m * 0.84, width: 1.68 * m, height: 1.68 * m)),
+                           with: .color(.black))
+                }
+                // A four-pointed star in the bite.
+                let star = CGPoint(x: c.x + r * 0.5, y: c.y - r * 0.5), long = r * 0.46, short = r * 0.13
+                var sparkle = Path()
+                for i in 0..<8 {
+                    let angle = CGFloat(i) * .pi / 4, reach = i % 2 == 0 ? long : short
+                    let p = CGPoint(x: star.x + reach * sin(angle), y: star.y - reach * cos(angle))
+                    if i == 0 { sparkle.move(to: p) } else { sparkle.addLine(to: p) }
+                }
+                sparkle.closeSubpath()
+                ctx.fill(sparkle, with: .color(tint))
             }
         }
         .frame(width: 21, height: 21)

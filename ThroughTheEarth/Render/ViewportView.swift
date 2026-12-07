@@ -136,7 +136,7 @@ final class ViewportView: UIView {
         }
         let mapMode = model.shownMapMode
         mapFill = ease(mapFill, to: mapMode == .full ? 1 : 0)
-        mapLines = ease(mapLines, to: mapMode == .none ? 0 : 1)
+        mapLines = ease(mapLines, to: mapMode == .none || mapMode == .night ? 0 : 1)
 
         // The guessing game scores the direction through the centre of the screen as drawn.
         let rotation = simd_float3x3(shown ?? target)
@@ -157,7 +157,7 @@ final class ViewportView: UIView {
         overlay.mapLabelAmount = mapFill
         globe.setGlobe(model.globe, frame: model.localFrame, version: model.geometryVersion)
         // During a round the screen is bare but for the crosshair, stars included.
-        globe.setStars(model.stars, toLocal: model.hidesCities ? nil : model.starsToLocal)
+        globe.setStars(model.stars, toLocal: model.hidesSky ? nil : model.starsToLocal)
         globe.render()
 
         overlay.camera = cam
